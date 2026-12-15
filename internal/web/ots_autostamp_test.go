@@ -68,3 +68,41 @@ func TestStampUnstampedOTS(t *testing.T) {
 		t.Error("stamping must not touch the signature")
 	}
 }
+
+// An owner edit saved while the calendars are still answering must survive:
+// the poller may not write its stale copy (old body + proof for the old
+// digest) over it.
+func TestStampUnstampedOTSKeepsConcurrentEdit(t *testing.T) {
+	dir := t.TempDir()
+	store := content.NewStore(dir)
+	h := NewHandler(&config.Config{ContentDir: dir}, store, auth.New(""))
+	if err := store.Save(&content.Piece{Slug: "x", Title: "x", Body: "old", Signature: "sig"}); err != nil {
+		t.Fatal(err)
+	}
+
+	cal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The owner saves an edit while the calendar is answering.
+		p, _ := store.GetForEdit("x")
+		p.Body = "edited"
+		if err := store.Save(p); err != nil {
+			t.Error(err)
+		}
+		w.Write([]byte{0x00, 0x83, 0xdf, 0xe3, 0x0d, 0x2e, 0xf9, 0x0c, 0x8e, 0x01, 0x00})
+	}))
+	defer cal.Close()
+	saved := defaultCalendars
+	defaultCalendars = []string{cal.URL}
+	defer func() { defaultCalendars = saved }()
+
+	if stamped, _ := h.stampUnstampedOTS(context.Background()); stamped != 0 {
+		t.Errorf("stamped a piece whose content changed under it")
+	}
+	store.Load()
+	p, _ := store.GetForEdit("x")
+	if p.Body != "edited" {
+		t.Fatalf("owner edit lost: body is %q", p.Body)
+	}
+	if p.OTSProof != "" {
+		t.Error("proof for the old digest was attached to the edited piece")
+	}
+}

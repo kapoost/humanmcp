@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -71,6 +72,10 @@ func (p *Piece) IsUnlocked() bool {
 }
 
 type Store struct {
+	// mu guards pieces. The store is shared by HTTP handlers, MCP handlers
+	// and the OTS poller, each on its own goroutine; without it a Save or
+	// Load during another request's read is a fatal concurrent map access.
+	mu     sync.RWMutex
 	dir    string
 	pieces map[string]*Piece
 	cache  *Cache[[]*Piece] // TTL cache for List()
@@ -91,8 +96,10 @@ var skipDirs = map[string]bool{
 }
 
 func (s *Store) Load() error {
-	s.pieces = make(map[string]*Piece)
-	return filepath.WalkDir(s.dir, func(path string, d os.DirEntry, err error) error {
+	// Build into a local map and swap under the lock, so the directory walk
+	// does not hold it and readers never see a half-filled map.
+	fresh := make(map[string]*Piece)
+	err := filepath.WalkDir(s.dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -122,12 +129,21 @@ func (s *Store) Load() error {
 		if p.Published.IsZero() {
 			p.Published = time.Now()
 		}
-		s.pieces[p.Slug] = p
+		fresh[p.Slug] = p
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.pieces = fresh
+	s.mu.Unlock()
+	return nil
 }
 
 func (s *Store) List(includeBody bool) []*Piece {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := make([]*Piece, 0, len(s.pieces))
 	for _, p := range s.pieces {
 		cp := *p
@@ -142,28 +158,37 @@ func (s *Store) List(includeBody bool) []*Piece {
 	return out
 }
 
+// Get and GetForEdit return copies: a caller that modifies the result must
+// go through Save, and a background writer can never change a piece another
+// request is in the middle of reading.
 func (s *Store) Get(slug string, unlocked bool) (*Piece, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	p, ok := s.pieces[slug]
 	if !ok {
 		return nil, fmt.Errorf("not found: %s", slug)
 	}
-	if p.IsUnlocked() || unlocked {
-		return p, nil
-	}
 	cp := *p
-	cp.Body = ""
+	if !p.IsUnlocked() && !unlocked {
+		cp.Body = ""
+	}
 	return &cp, nil
 }
 
 func (s *Store) GetForEdit(slug string) (*Piece, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	p, ok := s.pieces[slug]
 	if !ok {
 		return nil, fmt.Errorf("not found: %s", slug)
 	}
-	return p, nil
+	cp := *p
+	return &cp, nil
 }
 
 func (s *Store) CheckAnswer(slug, answer string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	p, ok := s.pieces[slug]
 	if !ok || p.Gate != GateChallenge {
 		return false
@@ -190,12 +215,17 @@ func (s *Store) Save(p *Piece) error {
 	if err := os.WriteFile(path, buf.Bytes(), 0644); err != nil {
 		return err
 	}
-	s.pieces[p.Slug] = p
+	cp := *p
+	s.mu.Lock()
+	s.pieces[p.Slug] = &cp
+	s.mu.Unlock()
 	s.cache.Invalidate()
 	return nil
 }
 
 func (s *Store) Delete(slug string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	p, ok := s.pieces[slug]
 	if !ok {
 		return fmt.Errorf("not found: %s", slug)

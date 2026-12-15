@@ -3,6 +3,7 @@ package content
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -343,4 +344,26 @@ func writeMD(t *testing.T, dir, name, content string) {
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0644); err != nil {
 		t.Fatalf("writeMD: %v", err)
 	}
+}
+
+// HTTP handlers, MCP handlers and the OTS poller share one Store on separate
+// goroutines. Run with -race: without the lock this reports data races, and
+// in production a fatal "concurrent map read and map write".
+func TestStoreConcurrentReadWrite(t *testing.T) {
+	s := NewStore(t.TempDir())
+	s.Save(&Piece{Slug: "a", Title: "a", Body: "b"})
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(3)
+		go func() { defer wg.Done(); s.Load() }()
+		go func() { defer wg.Done(); s.Save(&Piece{Slug: "a", Title: "a", Body: "c"}) }()
+		go func() {
+			defer wg.Done()
+			s.List(true)
+			s.Get("a", true)
+			s.GetForEdit("a")
+			s.CheckAnswer("a", "x")
+		}()
+	}
+	wg.Wait()
 }

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
@@ -1283,22 +1284,28 @@ func (h *Handler) stampUnstampedOTS(ctx context.Context) (stamped int, errs []er
 			continue
 		}
 		digest := content.PiecePayload(p)
-		pieceCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-		var bodies [][]byte
-		for _, cal := range defaultCalendars {
-			if b, err := stampDigest(pieceCtx, cal, digest); err == nil && len(b) > 0 {
-				bodies = append(bodies, b)
-			}
-		}
-		cancel()
+		bodies := stampAllCalendars(ctx, digest)
 		if len(bodies) == 0 {
 			errs = append(errs, fmt.Errorf("%s: all calendars failed", lp.Slug))
 			continue
 		}
+		// The calendars can take up to a minute. Re-read the piece and only
+		// attach the proof if it still has the content we stamped: an owner
+		// edit saved in the meantime must win, not be overwritten by our
+		// stale copy. The edited piece is stamped on the next tick.
+		cur, err := h.store.GetForEdit(lp.Slug)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: reread: %w", lp.Slug, err))
+			continue
+		}
+		if cur.OTSProof != "" || !bytes.Equal(content.PiecePayload(cur), digest) {
+			log.Printf("[OTS] %s: changed while stamping, retry next tick", lp.Slug)
+			continue
+		}
 		// The signature covers slug|title|body only, so adding the proof
 		// does not require re-signing.
-		p.OTSProof = base64.StdEncoding.EncodeToString(buildOTSFile(digest, bodies))
-		if err := h.store.Save(p); err != nil {
+		cur.OTSProof = base64.StdEncoding.EncodeToString(buildOTSFile(digest, bodies))
+		if err := h.store.Save(cur); err != nil {
 			errs = append(errs, fmt.Errorf("%s: save: %w", lp.Slug, err))
 			continue
 		}
@@ -1306,6 +1313,31 @@ func (h *Handler) stampUnstampedOTS(ctx context.Context) (stamped int, errs []er
 		stamped++
 	}
 	return
+}
+
+// stampAllCalendars submits digest to every default calendar in parallel,
+// each bounded by its own 60s timeout, and returns the replies that came
+// back. One hung calendar costs at most that timeout, never the others' turn.
+func stampAllCalendars(ctx context.Context, digest []byte) [][]byte {
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	ch := make(chan []byte, len(defaultCalendars))
+	for _, cal := range defaultCalendars {
+		go func(cal string) {
+			b, err := stampDigest(ctx, cal, digest)
+			if err != nil {
+				b = nil
+			}
+			ch <- b
+		}(cal)
+	}
+	var bodies [][]byte
+	for range defaultCalendars {
+		if b := <-ch; len(b) > 0 {
+			bodies = append(bodies, b)
+		}
+	}
+	return bodies
 }
 
 // startOTSPoller fires a goroutine that, on a fixed cadence, stamps signed
@@ -1321,8 +1353,12 @@ func (h *Handler) startOTSPoller(interval time.Duration) {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for range ticker.C {
+			// Separate budgets: a slow stamping pass must not starve the
+			// upgrade pass that carries pending proofs to Bitcoin.
+			sctx, scancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			st, serrs := h.stampUnstampedOTS(sctx)
+			scancel()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			st, serrs := h.stampUnstampedOTS(ctx)
 			up, sp, errs := h.pollPendingOTS(ctx)
 			cancel()
 			errs = append(serrs, errs...)
