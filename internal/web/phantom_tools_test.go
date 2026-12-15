@@ -61,9 +61,9 @@ func TestDocsPieceLinksResolve(t *testing.T) {
 	// enough to reference from the marketing page. Each entry must have
 	// a comment with the source of truth.
 	allowedProductionSlugs := map[string]string{
-		"love":              "kapoost's public poem — production volume",
-		"piosenki":          "kapoost's public poem — production volume",
-		"private-parts":     "kapoost's public poem — production volume",
+		"love":               "kapoost's public poem — production volume",
+		"piosenki":           "kapoost's public poem — production volume",
+		"private-parts":      "kapoost's public poem — production volume",
 		"prompty-o-ludziach": "kapoost's public poem — production volume",
 	}
 
@@ -130,9 +130,27 @@ func TestNoPhantomToolsInAgentDocs(t *testing.T) {
 		// none — recall/remember landed alongside D1 (MemoryStore).
 	}
 
+	// notTools — snake_case identifiers that skills quote in backticks but
+	// that never claimed to be tools of this server: response fields, error
+	// codes of other protocols. Each entry says what the name actually is.
+	notTools := map[string]string{
+		"has_more":                "pagination field in API responses (completeness-assert)",
+		"page_info":               "GraphQL pagination field (completeness-assert)",
+		"prerequisite_failed":     "AdCP storyboard step status (adcp-iteration-recipe)",
+		"missing_test_controller": "AdCP compliance error code (adcp-seller-architecture)",
+	}
+
 	var phantoms []string
 	for name, sources := range mentions {
 		if implemented[name] {
+			continue
+		}
+		// mcp__<server>__<tool> is a namespaced tool of another MCP server,
+		// never one of ours.
+		if strings.HasPrefix(name, "mcp__") {
+			continue
+		}
+		if _, ok := notTools[name]; ok {
 			continue
 		}
 		if _, ok := allowedPhantoms[name]; ok {
