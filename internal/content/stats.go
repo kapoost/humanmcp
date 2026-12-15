@@ -1,6 +1,10 @@
 package content
 
 import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -516,15 +520,42 @@ func CallerFromUA(ua string) CallerType {
 	return CallerUnknown
 }
 
-// VisitorHash creates a non-reversible daily visitor token from IP
+// VisitorHash creates a daily visitor token from an IP. It is keyed with
+// HMAC-SHA256 under a random per-day key that lives only in this process's
+// memory and is never written anywhere, so a stored token cannot be turned
+// back into an IP — not even by someone holding the volume and every secret.
+//
+// The previous version was an unsalted polynomial hash of "ip|date". The
+// IPv4 space is only 2^32, so every stored token could be reversed by brute
+// force in seconds: stats.ndjson effectively held raw visitor IPs.
+//
+// Trade-off: a restart mid-day draws a new key, so the same visitor is
+// counted twice in that day's unique-visitor figure. With one machine that
+// is a rare, bounded overcount, and it is the price of real irreversibility.
 func VisitorHash(ip, date string) string {
-	// Simple hash — not storing IP, just a daily unique token
-	h := 0
-	for _, c := range ip + "|" + date {
-		h = h*31 + int(c)
+	mac := hmac.New(sha256.New, visitorKeyFor(date))
+	mac.Write([]byte(ip))
+	return hex.EncodeToString(mac.Sum(nil)[:8])
+}
+
+var visitorKeys = struct {
+	sync.Mutex
+	date string
+	key  []byte
+}{}
+
+// visitorKeyFor returns the in-memory key for date, drawing a fresh one when
+// the date changes. Only the current day's key is kept, so yesterday's tokens
+// can no longer be recomputed either.
+func visitorKeyFor(date string) []byte {
+	visitorKeys.Lock()
+	defer visitorKeys.Unlock()
+	if visitorKeys.date != date || visitorKeys.key == nil {
+		k := make([]byte, 32)
+		if _, err := rand.Read(k); err != nil {
+			panic("visitor hash: crypto/rand failed: " + err.Error())
+		}
+		visitorKeys.date, visitorKeys.key = date, k
 	}
-	if h < 0 {
-		h = -h
-	}
-	return fmt.Sprintf("%x", h)
+	return visitorKeys.key
 }

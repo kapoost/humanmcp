@@ -2,6 +2,7 @@ package content
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -423,5 +424,35 @@ func TestComputeWindows(t *testing.T) {
 	// Sparkline DailyReads[13] = today, should be 4
 	if w.DailyReads[13] != 4 {
 		t.Errorf("DailyReads[13] (today) = %d, want 4", w.DailyReads[13])
+	}
+}
+
+// The old token was an unsalted polynomial hash of "ip|date", which could
+// be reversed over the whole IPv4 space in seconds. Guard against a return
+// to anything an outsider can recompute from the IP and date alone.
+func TestVisitorHashNotRecomputable(t *testing.T) {
+	legacy := func(ip, date string) string {
+		h := 0
+		for _, c := range ip + "|" + date {
+			h = h*31 + int(c)
+		}
+		if h < 0 {
+			h = -h
+		}
+		return fmt.Sprintf("%x", h)
+	}
+	ip, date := "37.32.73.186", "2026-12-15"
+	got := VisitorHash(ip, date)
+	if got == legacy(ip, date) {
+		t.Fatal("visitor hash is still the reversible unsalted polynomial")
+	}
+	if len(got) != 16 {
+		t.Fatalf("want 16 hex chars, got %q", got)
+	}
+	// A new day draws a new key, so the same IP on the old date must not
+	// reproduce the earlier token once the key has rotated.
+	VisitorHash(ip, "2026-12-16")
+	if VisitorHash(ip, date) == got {
+		t.Fatal("day key was not rotated: an old token is still recomputable")
 	}
 }
