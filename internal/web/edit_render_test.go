@@ -42,5 +42,12 @@ func TestNewAndEditFormsRenderCompletely(t *testing.T) {
 		if !strings.Contains(body, `id="btn-sign"`) {
 			t.Errorf("%s: form was cut short — submit button missing", name)
 		}
+		// handleNew/handleEdit never read these, so offering them only
+		// pretends to save what is silently dropped.
+		for _, dead := range []string{`name="price"`, `name="lang"`, `name="human_use"`, `name="agent_use"`} {
+			if strings.Contains(body, dead) {
+				t.Errorf("%s: form offers %s, which the handler never saves", name, dead)
+			}
+		}
 	}
 }

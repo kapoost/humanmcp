@@ -135,11 +135,6 @@ input[type=radio]:checked + .type-label{border-color:var(--accent);background:va
   </div>
 </div>
 
-<div class="field" id="aw-price-row" style="display:none;">
-  <label class="fl" data-i18n="aw_price">Price</label>
-  <input type="text" name="price" id="aw-price" placeholder="e.g. 500 PLN, $200, trade">
-</div>
-
 
 <div class="field">
   <label class="fl">Description</label>
@@ -213,18 +208,6 @@ input[type=radio]:checked + .type-label{border-color:var(--accent);background:va
           <option value="cc-by-nc" {{if .Piece}}{{if eq .Piece.License "cc-by-nc"}}selected{{end}}{{end}}>CC-BY-NC</option>
           <option value="commercial" {{if .Piece}}{{if eq .Piece.License "commercial"}}selected{{end}}{{end}}>commercial</option>
           <option value="all-rights" {{if .Piece}}{{if eq .Piece.License "all-rights"}}selected{{end}}{{end}}>all rights reserved</option>
-        </select>
-      </div>
-      <div>
-        <label class="fl" style="font-size:.75rem;opacity:.7;">Price <span style="opacity:.5">(free-form)</span></label>
-        <input type="text" name="price" value="{{if .Piece}}{{.Piece.Price}}{{end}}" placeholder="e.g. 500 PLN, $200">
-      </div>
-      <div>
-        <label class="fl" style="font-size:.75rem;opacity:.7;">Language</label>
-        <select name="lang">
-          <option value="" {{if .Piece}}{{if eq .Piece.Lang ""}}selected{{end}}{{end}}>— auto —</option>
-          <option value="pl" {{if .Piece}}{{if eq .Piece.Lang "pl"}}selected{{end}}{{end}}>polski</option>
-          <option value="en" {{if .Piece}}{{if eq .Piece.Lang "en"}}selected{{end}}{{end}}>English</option>
         </select>
       </div>
     </div>
@@ -303,12 +286,6 @@ input[type=radio]:checked + .type-label{border-color:var(--accent);background:va
     var af=document.getElementById('aw-file');
     var mf=document.querySelector('#post-fields input[type=file]');
     if(af.files[0]&&mf){mf.files=af.files;}
-  });
-
-  // License → price visibility
-  var lic=document.getElementById('aw-license');
-  if(lic)lic.addEventListener('change',function(){
-    document.getElementById('aw-price-row').style.display=(lic.value==='commercial')?'':'none';
   });
 
   // Type radio toggle
