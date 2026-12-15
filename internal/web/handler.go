@@ -1263,7 +1263,53 @@ func (h *Handler) pollPendingOTS(ctx context.Context) (upgraded int, stillPendin
 	return
 }
 
-// startOTSPoller fires a goroutine that polls calendars on a fixed cadence
+// stampUnstampedOTS submits every signed piece that has no OTSProof yet to
+// the OpenTimestamps calendars. Publishing never stamped on its own — /new,
+// edits and MCP writes all left OTSProof empty, and pieces sat at "not yet
+// timestamped" until the owner remembered POST /timestamp. Running this from
+// the poller closes that gap for every write path at once; pollPendingOTS
+// then carries each fresh proof through to Bitcoin anchoring.
+func (h *Handler) stampUnstampedOTS(ctx context.Context) (stamped int, errs []error) {
+	if err := h.store.Load(); err != nil {
+		return 0, []error{fmt.Errorf("store load: %w", err)}
+	}
+	for _, lp := range h.store.List(true) {
+		if lp.Signature == "" || lp.OTSProof != "" {
+			continue
+		}
+		p, err := h.store.GetForEdit(lp.Slug)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: get: %w", lp.Slug, err))
+			continue
+		}
+		digest := content.PiecePayload(p)
+		pieceCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		var bodies [][]byte
+		for _, cal := range defaultCalendars {
+			if b, err := stampDigest(pieceCtx, cal, digest); err == nil && len(b) > 0 {
+				bodies = append(bodies, b)
+			}
+		}
+		cancel()
+		if len(bodies) == 0 {
+			errs = append(errs, fmt.Errorf("%s: all calendars failed", lp.Slug))
+			continue
+		}
+		// The signature covers slug|title|body only, so adding the proof
+		// does not require re-signing.
+		p.OTSProof = base64.StdEncoding.EncodeToString(buildOTSFile(digest, bodies))
+		if err := h.store.Save(p); err != nil {
+			errs = append(errs, fmt.Errorf("%s: save: %w", lp.Slug, err))
+			continue
+		}
+		log.Printf("[OTS] %s: stamped (pending Bitcoin)", lp.Slug)
+		stamped++
+	}
+	return
+}
+
+// startOTSPoller fires a goroutine that, on a fixed cadence, stamps signed
+// pieces that have no proof yet and polls calendars for pending ones
 // (1h is conservative; calendar batches every 5-30 min and Bitcoin confirms
 // in ~1h). First sweep runs after the first tick — server startup stays
 // fast and pieces stamped seconds before deploy aren't queried immediately.
@@ -1276,10 +1322,12 @@ func (h *Handler) startOTSPoller(interval time.Duration) {
 		defer ticker.Stop()
 		for range ticker.C {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			st, serrs := h.stampUnstampedOTS(ctx)
 			up, sp, errs := h.pollPendingOTS(ctx)
 			cancel()
-			if up > 0 || sp > 0 || len(errs) > 0 {
-				log.Printf("[OTS] poll: upgraded=%d still_pending=%d errors=%d", up, sp, len(errs))
+			errs = append(serrs, errs...)
+			if st > 0 || up > 0 || sp > 0 || len(errs) > 0 {
+				log.Printf("[OTS] poll: stamped=%d upgraded=%d still_pending=%d errors=%d", st, up, sp, len(errs))
 				for _, e := range errs {
 					log.Printf("[OTS] poll error: %v", e)
 				}
