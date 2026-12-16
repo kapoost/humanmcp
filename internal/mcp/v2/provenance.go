@@ -16,7 +16,7 @@ import (
 func registerListProvenance(s *sdk.Server, src Source) {
 	s.AddTool(&sdk.Tool{
 		Name:        "list_provenance",
-		Description: "List provenance items (chain of custody, certificates, invoices) for an artwork slug. Tries piece then collection.",
+		Description: "List provenance items (chain of custody, certificates, invoices) for a piece slug (poem, essay, artwork) or a collection slug. Tries piece then collection.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"slug":{"type":"string"}},"required":["slug"]}`),
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		var a struct {
@@ -38,7 +38,7 @@ func registerListProvenance(s *sdk.Server, src Source) {
 			return textResult("Could not list provenance: " + err.Error()), nil
 		}
 		if len(items) == 0 {
-			return textResult(fmt.Sprintf("No provenance items for artwork %q.", a.Slug)), nil
+			return textResult(fmt.Sprintf("No provenance items for %q.", a.Slug)), nil
 		}
 		return textResult(renderProvenanceList(a.Slug, items)), nil
 	})

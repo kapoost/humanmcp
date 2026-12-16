@@ -3,7 +3,6 @@ package v2
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"regexp"
@@ -30,11 +29,11 @@ func registerRequestAccess(s *sdk.Server, src Source) {
 			_ = json.Unmarshal(req.Params.Arguments, &a)
 		}
 		if a.Slug == "" {
-			return nil, errors.New("slug is required")
+			return toolError("invalid_args", "slug is required"), nil
 		}
 		p, err := src.Store().Get(a.Slug, false)
 		if err != nil {
-			return nil, fmt.Errorf("not found: %s", a.Slug)
+			return toolError("not_found", fmt.Sprintf("not found: %s", a.Slug)), nil
 		}
 		if p.Access == content.AccessPublic {
 			return textResult("This piece is public — use read_content to read it directly."), nil
@@ -118,7 +117,7 @@ func registerSubmitAnswer(s *sdk.Server, src Source) {
 			_ = json.Unmarshal(req.Params.Arguments, &a)
 		}
 		if a.Slug == "" || a.Answer == "" {
-			return nil, errors.New("slug and answer are required")
+			return toolError("invalid_args", "slug and answer are required"), nil
 		}
 		if !src.Store().CheckAnswer(a.Slug, a.Answer) {
 			src.StatStore().Record(content.Event{Type: content.EventUnlockFail, Caller: content.CallerAgent, Slug: a.Slug})
@@ -183,11 +182,11 @@ func registerRequestLicense(s *sdk.Server, src Source) {
 		a.IntendedUse = clip(strings.TrimSpace(a.IntendedUse), 500)
 		a.CallerID = clip(strings.TrimSpace(a.CallerID), 64)
 		if a.Slug == "" || a.IntendedUse == "" || a.CallerID == "" {
-			return nil, errors.New("slug, intended_use and caller_id required")
+			return toolError("invalid_args", "slug, intended_use and caller_id required"), nil
 		}
 		p, err := src.Store().Get(a.Slug, false)
 		if err != nil {
-			return nil, fmt.Errorf("not found: %s", a.Slug)
+			return toolError("not_found", fmt.Sprintf("not found: %s", a.Slug)), nil
 		}
 		src.StatStore().Record(content.Event{
 			Type:   content.EventAccess,

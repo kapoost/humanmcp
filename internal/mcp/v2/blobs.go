@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -103,11 +102,11 @@ func registerReadBlob(s *sdk.Server, src Source) {
 			_ = json.Unmarshal(req.Params.Arguments, &a)
 		}
 		if a.Slug == "" {
-			return nil, errors.New("slug is required")
+			return toolError("invalid_args", "slug is required"), nil
 		}
 		b, err := src.BlobStore().Get(a.Slug)
 		if err != nil {
-			return nil, fmt.Errorf("not found: %s", a.Slug)
+			return toolError("not_found", fmt.Sprintf("not found: %s", a.Slug)), nil
 		}
 		if !b.IsAccessibleTo(a.CallerKind, a.CallerID) && b.Access != content.AccessPublic {
 			return textResult(renderBlobDenied(b, a.CallerKind, a.CallerID)), nil

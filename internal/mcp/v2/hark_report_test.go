@@ -176,3 +176,46 @@ func TestVaultGetRejectsNegativeArguments(t *testing.T) {
 		}
 	}
 }
+
+// Jeden kształt odmowy: wynik narzędzia z isError i krótkim kodem, nie
+// błąd protokołu dla jednych narzędzi i zwykły tekst dla innych.
+func TestRefusalsAreToolErrors(t *testing.T) {
+	h := harkFixture(t)
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		code string
+	}{
+		{"read_content", map[string]any{"slug": "nie-ma-takiego"}, "not_found:"},
+		{"read_content", map[string]any{}, "invalid_args:"},
+		{"bootstrap_session", map[string]any{"code": "zły kod"}, "Niepoprawne"},
+		{"upsert_skill", map[string]any{"slug": "x", "body": "y"}, "Unauthorized"},
+		{"mysloodsiewnia_search", map[string]any{"query": "x"}, "Unauthorized"},
+	} {
+		raw := callV2ToolRaw(t, h, c.tool, c.args)
+		if !strings.Contains(raw, `"isError":true`) || !strings.Contains(raw, c.code) {
+			t.Errorf("%s(%v): chcę isError i %q, jest %.250s", c.tool, c.args, c.code, raw)
+		}
+	}
+}
+
+func callV2ToolRaw(t *testing.T, h http.Handler, tool string, args map[string]any) string {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": tool, "arguments": args, "_meta": map[string]any{
+			"io.modelcontextprotocol/protocolVersion":    "2026-07-28",
+			"io.modelcontextprotocol/clientInfo":         map[string]any{"name": "hark_test", "version": "1"},
+			"io.modelcontextprotocol/clientCapabilities": map[string]any{},
+		}},
+	})
+	req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("MCP-Protocol-Version", "2026-07-28")
+	req.Header.Set("Mcp-Method", "tools/call")
+	req.Header.Set("Mcp-Name", tool)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec.Body.String()
+}

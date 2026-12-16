@@ -147,7 +147,9 @@ MCP ENDPOINT: https://%s/mcp
 func registerSearchContent(s *sdk.Server, src Source) {
 	s.AddTool(&sdk.Tool{
 		Name: "search_content",
-		Description: "Search kapoost's pieces by words in title, tags, description and body. " +
+		Description: "Search kapoost's published pieces (poems, essays, artworks on this site — a few dozen, " +
+			"not his library) by words in title, tags, description and body. For books and documents in his " +
+			"vault use mysloodsiewnia_search (needs a session or token). " +
 			"Every word must match (AND). Polish diacritics are folded, so \"czlowieczenstwa\" finds " +
 			"\"człowieczeństwa\". Use this BEFORE ask_human — most questions about which piece is which " +
 			"are answered here instantly, while ask_human waits for a human. Locked pieces are matched " +

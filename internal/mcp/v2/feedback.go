@@ -3,7 +3,6 @@ package v2
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -30,7 +29,7 @@ func registerLeaveComment(s *sdk.Server, src Source) {
 			_ = json.Unmarshal(req.Params.Arguments, &a)
 		}
 		if a.Slug == "" || a.Text == "" {
-			return nil, errors.New("slug and text are required")
+			return toolError("invalid_args", "slug and text are required"), nil
 		}
 		text := a.Text
 		text = clip(text, 280)
@@ -86,7 +85,7 @@ func registerLeaveMessage(s *sdk.Server, src Source) {
 		a.Context = strings.TrimSpace(a.Context)
 		a.Contact = strings.TrimSpace(a.Contact)
 		if a.Text == "" || a.Context == "" {
-			return nil, errors.New("text and context required (context = why you are writing / which piece / which task)")
+			return toolError("invalid_args", "text and context required (context = why you are writing / which piece / which task)"), nil
 		}
 		a.Context = clip(a.Context, 500)
 		a.Contact = clip(a.Contact, 200)

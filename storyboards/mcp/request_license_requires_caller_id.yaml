@@ -21,8 +21,8 @@ narrative: |
     - caller_id required (NEW) — whitespace-only rejected
     - JSON-RPC error when any of the three is missing (code depends
       on transport: v1 = -32602, v2 SDK = 0 wrapped in CallToolResult
-      content; assertion checks `"error"` presence + message text
-      instead of code number)
+      content; since 2026-12-16 a tool result with
+      isError:true and an invalid_args: prefix, not a protocol error)
 
   Positive path still works: valid caller_id → license terms in the
   response and a fully-attributed audit message on disk.
@@ -48,7 +48,7 @@ assertions:
     expect:
       status: 200
       body_contains:
-        - '"error"'
+        - '"isError":true'
         - "caller_id required"
       body_does_not_contain:
         - "LICENSE TERMS"
@@ -63,7 +63,7 @@ assertions:
     expect:
       status: 200
       body_contains:
-        - '"error"'
+        - '"isError":true'
         - "caller_id required"
       body_does_not_contain:
         - "LICENSE TERMS"
@@ -83,6 +83,7 @@ assertions:
         - "STATUS"
       body_does_not_contain:
         - '"error"'
+        - '"isError":true'
 
 closes_failure_modes:
   - "caller_id becomes optional again in a refactor and audit-trail messages land with `caller=`"

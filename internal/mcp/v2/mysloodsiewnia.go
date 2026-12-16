@@ -107,7 +107,7 @@ func registerMysloodsiewniaStatus(s *sdk.Server, src Source) {
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		tokenID, _, denied := vaultCaller(src, req)
 		if denied == unauthorizedText {
-			return textResult(denied), nil
+			return errResult(denied), nil
 		}
 		if resp, allowed := enforceRateLimit(src, tokenID); !allowed {
 			return textResult(resp), nil
@@ -122,12 +122,12 @@ func registerMysloodsiewniaStatus(s *sdk.Server, src Source) {
 func registerMysloodsiewniaSearch(s *sdk.Server, src Source) {
 	s.AddTool(&sdk.Tool{
 		Name:        "mysloodsiewnia_search",
-		Description: "Full-text search (BM25 over SQLite FTS5) on kapoost's local vault corpus. Results are short fragments; open a whole document with mysloodsiewnia_get(doc_slug). Only the doc_types kapoost exposes are searchable; the rest of the vault is not reachable through humanMCP. Requires the owner token, a friend token, or the SESSION_TOKEN from bootstrap_session (Bearer header or session_token argument). Returns {status, results:[{source, type, body, doc_slug, title, page, citation}], summary}. Vault offline ⇒ {status:offline}.",
+		Description: "Full-text search (BM25 over SQLite FTS5) on kapoost's local vault corpus. Results are short fragments; open a whole document with mysloodsiewnia_get(doc_slug). Only the doc_types kapoost exposes are searchable; the rest of the vault is not reachable through humanMCP. Requires the owner token, a friend token, or the SESSION_TOKEN from bootstrap_session (Bearer header or session_token argument). Returns {status, results:[{source, type, body, doc_slug, title, page, citation, text_source}], summary}. text_source \"index\" means the text was stitched from indexed fragments (OCR, possible seams) — check before quoting; \"file\" is the clean original. Limit 1-20, default 5, larger is clamped to 20. Vault offline ⇒ {status:offline}.",
 		InputSchema: json.RawMessage(`{"type":"object","required":["query"],"properties":{"query":{"type":"string"},"limit":{"type":"integer"},"doc_type":{"type":"string"},"doc_slug":{"type":"string"},` + sessionTokenSchemaProp + `}}`),
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		tokenID, scopes, denied := vaultCaller(src, req)
 		if denied != "" {
-			return textResult(denied), nil
+			return errResult(denied), nil
 		}
 		var args struct {
 			Query   string `json:"query"`
@@ -137,11 +137,11 @@ func registerMysloodsiewniaSearch(s *sdk.Server, src Source) {
 		}
 		if len(req.Params.Arguments) > 0 {
 			if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
-				return textResult(`{"status":"invalid_args","error":"could not parse arguments"}`), nil
+				return errResult(`{"status":"invalid_args","error":"could not parse arguments"}`), nil
 			}
 		}
 		if args.Query == "" {
-			return textResult(`{"status":"invalid_args","error":"query is required"}`), nil
+			return errResult(`{"status":"invalid_args","error":"query is required"}`), nil
 		}
 		if resp, allowed := enforceRateLimit(src, tokenID); !allowed {
 			return textResult(resp), nil
@@ -173,7 +173,7 @@ func registerMysloodsiewniaList(s *sdk.Server, src Source) {
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		tokenID, scopes, denied := vaultCaller(src, req)
 		if denied != "" {
-			return textResult(denied), nil
+			return errResult(denied), nil
 		}
 		var args struct {
 			DocType string `json:"doc_type,omitempty"`
@@ -182,7 +182,7 @@ func registerMysloodsiewniaList(s *sdk.Server, src Source) {
 		}
 		if len(req.Params.Arguments) > 0 {
 			if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
-				return textResult(`{"status":"invalid_args","error":"could not parse arguments"}`), nil
+				return errResult(`{"status":"invalid_args","error":"could not parse arguments"}`), nil
 			}
 		}
 		if args.Limit <= 0 {
@@ -191,7 +191,7 @@ func registerMysloodsiewniaList(s *sdk.Server, src Source) {
 			args.Limit = 200
 		}
 		if args.Offset < 0 {
-			return textResult(`{"status":"invalid_args","error":"offset must be >= 0"}`), nil
+			return errResult(`{"status":"invalid_args","error":"offset must be >= 0"}`), nil
 		}
 		if resp, allowed := enforceRateLimit(src, tokenID); !allowed {
 			return textResult(resp), nil
@@ -216,7 +216,7 @@ func registerMysloodsiewniaGet(s *sdk.Server, src Source) {
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		tokenID, scopes, denied := vaultCaller(src, req)
 		if denied != "" {
-			return textResult(denied), nil
+			return errResult(denied), nil
 		}
 		var args struct {
 			DocSlug  string `json:"doc_slug"`
@@ -225,17 +225,17 @@ func registerMysloodsiewniaGet(s *sdk.Server, src Source) {
 		}
 		if len(req.Params.Arguments) > 0 {
 			if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
-				return textResult(`{"status":"invalid_args","error":"could not parse arguments"}`), nil
+				return errResult(`{"status":"invalid_args","error":"could not parse arguments"}`), nil
 			}
 		}
 		if args.DocSlug == "" {
-			return textResult(`{"status":"invalid_args","error":"doc_slug is required"}`), nil
+			return errResult(`{"status":"invalid_args","error":"doc_slug is required"}`), nil
 		}
 		if args.Offset < 0 {
-			return textResult(`{"status":"invalid_args","error":"offset must be >= 0"}`), nil
+			return errResult(`{"status":"invalid_args","error":"offset must be >= 0"}`), nil
 		}
 		if args.MaxChars < 0 {
-			return textResult(`{"status":"invalid_args","error":"max_chars must be >= 0 (0 = vault default)"}`), nil
+			return errResult(`{"status":"invalid_args","error":"max_chars must be >= 0 (0 = vault default)"}`), nil
 		}
 		if args.MaxChars > 200000 {
 			args.MaxChars = 0 // vault default
@@ -270,7 +270,7 @@ func registerMysloodsiewniaWrite(s *sdk.Server, src Source) {
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		tokenID, _, ok := src.AuthorizeRequestByHeaders(req.Extra.Header)
 		if !ok {
-			return textResult(unauthorizedText), nil
+			return errResult(unauthorizedText), nil
 		}
 		if tokenID != ownerSlug {
 			return textResult(`{"status":"write_denied","reason":"owner_only"}`), nil
@@ -284,16 +284,16 @@ func registerMysloodsiewniaWrite(s *sdk.Server, src Source) {
 		}
 		if len(req.Params.Arguments) > 0 {
 			if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
-				return textResult(`{"status":"invalid_args","error":"could not parse arguments"}`), nil
+				return errResult(`{"status":"invalid_args","error":"could not parse arguments"}`), nil
 			}
 		}
 		switch {
 		case args.DocType == "":
-			return textResult(`{"status":"invalid_args","error":"doc_type is required"}`), nil
+			return errResult(`{"status":"invalid_args","error":"doc_type is required"}`), nil
 		case args.Title == "":
-			return textResult(`{"status":"invalid_args","error":"title is required"}`), nil
+			return errResult(`{"status":"invalid_args","error":"title is required"}`), nil
 		case args.Body == "":
-			return textResult(`{"status":"invalid_args","error":"body is required"}`), nil
+			return errResult(`{"status":"invalid_args","error":"body is required"}`), nil
 		}
 		if len(args.Body) > writeBodyCap {
 			return textResult(fmt.Sprintf(`{"status":"payload_too_large","limit":%d,"got":%d}`, writeBodyCap, len(args.Body))), nil

@@ -20,8 +20,9 @@ narrative: |
     - `context` NEW required — short reason (which piece, which task,
       which discovery path). Empty/whitespace rejected as JSON-RPC
       error (code depends on transport: v1 direct = -32602, v2 SDK
-      wraps in CallToolResult content with code:0 — assertion checks
-      `"error"` field presence, not code number).
+      wraps in CallToolResult content with code:0 — since
+      2026-12-16 a tool result with isError:true and an invalid_args:
+      prefix, not a protocol error).
     - `contact` NEW optional — email / URL / MCP endpoint. Presence
       changes the response text but never the storage.
     - Response body composes context + contact prefix into the .txt
@@ -46,7 +47,7 @@ assertions:
     expect:
       status: 200
       body_contains:
-        - '"error"'
+        - '"isError":true'
         - "context required"
       body_does_not_contain:
         - "Message saved"
@@ -61,7 +62,7 @@ assertions:
     expect:
       status: 200
       body_contains:
-        - '"error"'
+        - '"isError":true'
         - "context required"
       body_does_not_contain:
         - "Message saved"

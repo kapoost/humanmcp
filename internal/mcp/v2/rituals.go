@@ -38,7 +38,7 @@ func registerRunNarada(s *sdk.Server, src Source) {
 		}
 		a.Context = strings.TrimSpace(a.Context)
 		if a.Context == "" {
-			return nil, fmt.Errorf("context is required")
+			return toolError("invalid_args", "context is required"), nil
 		}
 		a.Context = clip(a.Context, 4000)
 		a.From = clip(a.From, 64)
@@ -115,7 +115,7 @@ func registerPrepareNarada(s *sdk.Server, src Source) {
 		}
 		a.Context = strings.TrimSpace(a.Context)
 		if a.Context == "" {
-			return nil, fmt.Errorf("context is required")
+			return toolError("invalid_args", "context is required"), nil
 		}
 		a.Context = clip(a.Context, 4000)
 		pack, err := src.BuildNaradaPack(a.Context, a.Personas)
@@ -203,7 +203,7 @@ func registerFetchNaradaResult(s *sdk.Server, src Source) {
 		}
 		a.ID = strings.TrimSpace(a.ID)
 		if a.ID == "" {
-			return nil, fmt.Errorf("id is required")
+			return toolError("invalid_args", "id is required"), nil
 		}
 		job, err := src.RitualStore().Get(a.ID)
 		if err != nil {
@@ -257,7 +257,7 @@ func registerGetPersonaJournal(s *sdk.Server, src Source) {
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"slug":{"type":"string"}},"required":["slug"]}`),
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		if !ownerRequest(src, req) {
-			return textResult("Unauthorized — get_persona_journal requires an owner token."), nil
+			return errResult("Unauthorized — get_persona_journal requires an owner token."), nil
 		}
 		var a struct {
 			Slug string `json:"slug"`
@@ -289,7 +289,7 @@ func registerRecordPersonaReflection(s *sdk.Server, src Source) {
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"narada_id":{"type":"string"},"persona_slug":{"type":"string"},"error_context":{"type":"string"}},"required":["narada_id","persona_slug","error_context"]}`),
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		if !ownerRequest(src, req) {
-			return textResult("Unauthorized — record_persona_reflection requires an owner token."), nil
+			return errResult("Unauthorized — record_persona_reflection requires an owner token."), nil
 		}
 		var a struct {
 			NaradaID     string `json:"narada_id"`
@@ -327,7 +327,7 @@ func registerSynthesisePersonaPatterns(s *sdk.Server, src Source) {
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"slug":{"type":"string"}},"required":["slug"]}`),
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		if !ownerRequest(src, req) {
-			return textResult("Unauthorized — synthesise_persona_patterns requires an owner token."), nil
+			return errResult("Unauthorized — synthesise_persona_patterns requires an owner token."), nil
 		}
 		var a struct {
 			Slug string `json:"slug"`

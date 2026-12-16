@@ -3,7 +3,6 @@ package v2
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -28,11 +27,11 @@ func registerReadContent(s *sdk.Server, src Source) {
 			_ = json.Unmarshal(req.Params.Arguments, &a)
 		}
 		if a.Slug == "" {
-			return nil, errors.New("slug is required")
+			return toolError("invalid_args", "slug is required"), nil
 		}
 		p, err := src.Store().Get(a.Slug, false)
 		if err != nil {
-			return nil, fmt.Errorf("not found: %s", a.Slug)
+			return toolError("not_found", fmt.Sprintf("not found: %s", a.Slug)), nil
 		}
 		if p.Access == content.AccessPublic {
 			src.StatStore().Record(content.Event{Type: content.EventRead, Caller: content.CallerAgent, Slug: a.Slug})
@@ -116,11 +115,11 @@ func registerVerifyContent(s *sdk.Server, src Source) {
 			_ = json.Unmarshal(req.Params.Arguments, &a)
 		}
 		if a.Slug == "" {
-			return nil, errors.New("slug is required")
+			return toolError("invalid_args", "slug is required"), nil
 		}
 		p, err := src.Store().Get(a.Slug, true)
 		if err != nil {
-			return nil, fmt.Errorf("not found: %s", a.Slug)
+			return toolError("not_found", fmt.Sprintf("not found: %s", a.Slug)), nil
 		}
 		return textResult(renderVerify(p, src.Config())), nil
 	})
@@ -167,11 +166,11 @@ func registerGetCertificate(s *sdk.Server, src Source) {
 			_ = json.Unmarshal(req.Params.Arguments, &a)
 		}
 		if a.Slug == "" {
-			return nil, errors.New("slug required")
+			return toolError("invalid_args", "slug required"), nil
 		}
 		p, err := src.Store().Get(a.Slug, true)
 		if err != nil {
-			return nil, fmt.Errorf("not found: %s", a.Slug)
+			return toolError("not_found", fmt.Sprintf("not found: %s", a.Slug)), nil
 		}
 		cfg := src.Config()
 		c := content.BuildCopyright(p, cfg.AuthorName, cfg.SigningPublicKey)

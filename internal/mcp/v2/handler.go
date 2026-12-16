@@ -189,3 +189,17 @@ func textResult(text string) *sdk.CallToolResult {
 		Content: []sdk.Content{&sdk.TextContent{Text: text}},
 	}
 }
+
+// errResult is textResult marked isError: the call reached the tool and the
+// tool refused it (missing argument, unknown slug, no permission). One shape
+// for every such refusal — a protocol error is reserved for the transport.
+func errResult(text string) *sdk.CallToolResult {
+	r := textResult(text)
+	r.IsError = true
+	return r
+}
+
+// toolError is errResult with a short machine-readable code in front.
+func toolError(code, msg string) *sdk.CallToolResult {
+	return errResult(code + ": " + msg)
+}

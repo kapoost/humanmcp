@@ -42,7 +42,7 @@ func registerBootstrapSession(s *sdk.Server, src Source) {
 		if !src.ValidateSessionCode(params.Code) {
 			log.Printf("[AUDIT] bootstrap_session FAIL ip=%s", ip)
 			src.StatStore().Record(content.Event{Type: content.EventAccess, Caller: content.CallerAgent})
-			return textResult("Niepoprawne hasło sesji. Sprawdź — to powinien być fragment wiersza polskiego poety. Wielkość liter nie ma znaczenia."), nil
+			return errResult("Niepoprawne hasło sesji. Sprawdź — to powinien być fragment wiersza polskiego poety. Wielkość liter nie ma znaczenia."), nil
 		}
 		log.Printf("[AUDIT] bootstrap_session OK ip=%s", ip)
 		// v2 session activation: stateless HMAC token embedded in the
