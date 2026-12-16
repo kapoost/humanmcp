@@ -20,7 +20,6 @@ import (
 	"github.com/kapoost/humanmcp-go/internal/auth"
 	"github.com/kapoost/humanmcp-go/internal/config"
 	"github.com/kapoost/humanmcp-go/internal/content"
-	"github.com/kapoost/humanmcp-go/internal/krag"
 	"github.com/kapoost/humanmcp-go/internal/mcp"
 	"github.com/kapoost/humanmcp-go/internal/mysloodsiewnia"
 	"github.com/kapoost/humanmcp-go/internal/ratelimit"
@@ -52,10 +51,6 @@ type Handler struct {
 	// tight enough to stop bot-driven spam once we get visibility.
 	// Also reused by the /api/search-beacon endpoint (same limits).
 	contactBucket *ratelimit.Bucket
-	// krag opens /krag/<fraza>. The phrase is the whole secret and it
-	// travels in the URL, so guessing is the obvious attack: krag.Service
-	// allows 5 wrong phrases per hour per IP, then nothing for the hour.
-	krag *krag.Service
 }
 
 func NewHandler(cfg *config.Config, store *content.Store, a *auth.Auth) *Handler {
@@ -73,7 +68,6 @@ func NewHandler(cfg *config.Config, store *content.Store, a *auth.Auth) *Handler
 		collectionStore:   content.NewCollectionStore(cfg.ContentDir),
 		startedAt:         time.Now(),
 		contactBucket:     ratelimit.New(10*time.Minute, 5, nil),
-		krag:              krag.NewService(cfg, nil),
 	}
 	if cfg.SigningPrivateKey != "" {
 		if kp, err := content.KeyPairFromBase64(cfg.SigningPrivateKey); err == nil {
@@ -3031,8 +3025,6 @@ func (h *Handler) SetMCPToolCount(n int) { h.mcpToolCount = n }
 // the vault reachable right now?". Call once at startup from main.go.
 func (h *Handler) SetLiveness(l *mysloodsiewnia.Liveness) { h.liveness = l }
 
-// SetKrag swaps in a krąg service that can reach the vault for doc: scopes.
-func (h *Handler) SetKrag(k *krag.Service) { h.krag = k }
 
 // vaultOnline centralises the nil-check so callers don't have to. Nil
 // liveness ⇒ we're not measuring ⇒ don't claim online.

@@ -10,7 +10,6 @@ import (
 	"github.com/kapoost/humanmcp-go/internal/auth"
 	"github.com/kapoost/humanmcp-go/internal/config"
 	"github.com/kapoost/humanmcp-go/internal/content"
-	"github.com/kapoost/humanmcp-go/internal/krag"
 	"github.com/kapoost/humanmcp-go/internal/mcp"
 	mcpv2 "github.com/kapoost/humanmcp-go/internal/mcp/v2"
 	"github.com/kapoost/humanmcp-go/internal/mysloodsiewnia"
@@ -49,7 +48,6 @@ func main() {
 	webHandler := web.NewHandler(cfg, store, a)
 	webHandler.SetMCPToolCount(len(mcpv2.ToolNames()))
 	webHandler.SetLiveness(liveness)
-	webHandler.SetKrag(krag.NewService(cfg, backend))
 
 	mux := http.NewServeMux()
 

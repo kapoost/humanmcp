@@ -28,13 +28,16 @@ type Bridge interface {
 	BridgeQueue() *mysloodsiewnia.Queue
 }
 
-// Service opens kręgi for both doors — /krag/<fraza> and the open_krag tool.
+// Service opens kręgi for the open_krag tool, the only door to them.
 type Service struct {
 	cfg    *config.Config
 	bridge Bridge
 	misses *ratelimit.Bucket
 	calls  *ratelimit.Bucket
 	wait   time.Duration
+
+	fileWait time.Duration
+	fileSlot chan struct{} // one file in flight at a time
 }
 
 func NewService(cfg *config.Config, bridge Bridge) *Service {
@@ -44,6 +47,9 @@ func NewService(cfg *config.Config, bridge Bridge) *Service {
 		misses: ratelimit.New(time.Hour, MissesPerHour, nil),
 		calls:  ratelimit.New(time.Hour, CallsPerHour, nil),
 		wait:   docWait,
+
+		fileWait: fileWait,
+		fileSlot: make(chan struct{}, 1),
 	}
 }
 
@@ -90,19 +96,6 @@ func (b *Bundle) Has(slug string) bool {
 // Doc reads one page of a bundle document; slug must belong to the bundle.
 func (s *Service) Doc(b *Bundle, slug string, offset int) DocPage {
 	return s.collect(s.enqueue(b, slug, offset))
-}
-
-// Docs reads the first page of every bundle document, all at once.
-func (s *Service) Docs(b *Bundle) []DocPage {
-	pending := make([]pendingDoc, 0, len(b.Docs))
-	for _, slug := range b.Docs {
-		pending = append(pending, s.enqueue(b, slug, 0))
-	}
-	out := make([]DocPage, 0, len(pending))
-	for _, p := range pending {
-		out = append(out, s.collect(p))
-	}
-	return out
 }
 
 type pendingDoc struct {

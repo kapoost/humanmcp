@@ -21,6 +21,11 @@ const (
 	// OpKragGet reads one document named by a krąg's doc: scopes. Only the
 	// krąg service enqueues it; the vault checks the slug against the scopes.
 	OpKragGet OpKind = "krag_get"
+	// OpKragList describes the documents of a krąg (title, type, whether
+	// the original file is on disk) without their content.
+	OpKragList OpKind = "krag_list"
+	// OpKragFile returns one krąg document's original file, base64.
+	OpKragFile OpKind = "krag_file"
 	// OpWrite (wave 2) — vault ingests a new document. Args:
 	//   {doc_type, title, body, source_path?, meta?}
 	// Vault side MUST: (a) enforce 100KB body cap before insert (Fly caps

@@ -1,6 +1,7 @@
 package krag
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -37,15 +38,42 @@ func fakeVault(t *testing.T, q *mysloodsiewnia.Queue, seen chan<- *mysloodsiewni
 			for _, op := range q.Pending(10) {
 				seen <- op
 				var a struct {
-					Slug   string `json:"doc_slug"`
-					Offset int    `json:"offset"`
+					Slug   string   `json:"doc_slug"`
+					Slugs  []string `json:"doc_slugs"`
+					Offset int      `json:"offset"`
 				}
 				_ = json.Unmarshal(op.Args, &a)
-				next := a.Offset + 5
-				res, _ := json.Marshal(map[string]any{"found": true, "doc": map[string]any{
-					"slug": a.Slug, "title": "Tytuł " + a.Slug, "doc_type": "note",
-					"text": "treść dokumentu " + a.Slug, "offset": a.Offset,
-					"total_chars": 100, "next_offset": next}})
+				var res []byte
+				switch op.Kind {
+				case mysloodsiewnia.OpKragList:
+					docs := []map[string]any{}
+					for _, sl := range a.Slugs {
+						d := map[string]any{"slug": sl, "title": "Tytuł " + sl, "doc_type": "note", "found": true}
+						if sl == "a" {
+							d["file_type"], d["file_bytes"] = "pdf", 1234
+						}
+						docs = append(docs, d)
+					}
+					docs = append(docs, map[string]any{"slug": "obcy", "title": "nie z kręgu"})
+					res, _ = json.Marshal(map[string]any{"docs": docs})
+				case mysloodsiewnia.OpKragFile:
+					switch a.Slug {
+					case "a":
+						res, _ = json.Marshal(map[string]any{"found": true, "file": map[string]any{
+							"name": "a.pdf", "mime": "application/pdf", "size": 4,
+							"data": base64.StdEncoding.EncodeToString([]byte("%PDF"))}})
+					case "b":
+						res, _ = json.Marshal(map[string]any{"found": true, "file": nil})
+					default:
+						res, _ = json.Marshal(map[string]any{"found": true, "too_big": 50 << 20})
+					}
+				default:
+					next := a.Offset + 5
+					res, _ = json.Marshal(map[string]any{"found": true, "doc": map[string]any{
+						"slug": a.Slug, "title": "Tytuł " + a.Slug, "doc_type": "note",
+						"text": "treść dokumentu " + a.Slug, "offset": a.Offset,
+						"total_chars": 100, "next_offset": next}})
+				}
 				_ = q.Complete(op.ID, mysloodsiewnia.OpApplied, res, "")
 			}
 			time.Sleep(5 * time.Millisecond)
@@ -59,8 +87,8 @@ func TestDocOnlyKragResolvesAndIsForever(t *testing.T) {
 	if !ok || len(b.Docs) != 1 || b.Docs[0] != "notatka-a" {
 		t.Fatalf("krąg z samym dokumentem: ok=%v docs=%v", ok, b)
 	}
-	if out := Render(b, "kapoost", "x"); !strings.Contains(out, "bezterminowa") {
-		t.Error("krąg z datą 2099 nie jest opisany jako bezterminowy")
+	if b.ExpiresAt.Year() < ForeverYear {
+		t.Error("krąg z datą 2099 nie jest bezterminowy")
 	}
 }
 
@@ -85,52 +113,65 @@ func TestOnlyMissesLockTheClient(t *testing.T) {
 
 func TestDocsGoThroughBridgeScopedToTheKrag(t *testing.T) {
 	br := onlineBridge()
-	svc := NewService(cfgWith(fixture(t), []string{"doc:a", "doc:b", "skill:code-review"}, time.Now().Add(time.Hour)), br)
-	seen := make(chan *mysloodsiewnia.Op, 10)
+	svc := NewService(cfgWith(fixture(t), []string{"doc:a", "doc:b", "doc:c", "skill:code-review"}, time.Now().Add(time.Hour)), br)
+	seen := make(chan *mysloodsiewnia.Op, 20)
 	stop := make(chan struct{})
 	defer close(stop)
 	fakeVault(t, br.q, seen, stop)
-
 	b, _ := svc.Open(phrase, "ip")
-	pages := svc.Docs(b)
-	if len(pages) != 2 || pages[0].Status != "" || pages[0].Title != "Tytuł a" {
-		t.Fatalf("strony dokumentów: %+v", pages)
+
+	// Spis: tylko metadane, kolejność i zawartość z kręgu, nie ze skarbca.
+	docs, stat := svc.Index(b)
+	if stat != "" || len(docs) != 3 || docs[0].Title != "Tytuł a" || docs[0].FileType != "pdf" {
+		t.Fatalf("spis: %q %+v", stat, docs)
 	}
 	op := <-seen
-	if op.Kind != mysloodsiewnia.OpKragGet || op.TokenID != "krag:antek" ||
-		strings.Join(op.Scopes, ",") != "doc:a,doc:b" {
-		t.Fatalf("op do skarbca: kind=%s token=%s scopes=%v", op.Kind, op.TokenID, op.Scopes)
+	if op.Kind != mysloodsiewnia.OpKragList || op.TokenID != "krag:antek" ||
+		strings.Join(op.Scopes, ",") != "doc:a,doc:b,doc:c" {
+		t.Fatalf("op spisu: kind=%s token=%s scopes=%v", op.Kind, op.TokenID, op.Scopes)
 	}
-	out := RenderWith(b, "kapoost", "x", pages, func(s string, n int) string { return "DALEJ:" + s })
-	for _, want := range []string{"## Dokumenty", "treść dokumentu a", "DALEJ:b", "Code review"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("paczka nie zawiera %q", want)
-		}
+
+	// Plik: oryginał, brak pliku, za duży.
+	if f := svc.File(b, "a"); f.Status != "" || string(f.Data) != "%PDF" || f.MIME != "application/pdf" {
+		t.Fatalf("plik a: %+v", f)
+	}
+	if f := svc.File(b, "b"); f.Status != "no_file" {
+		t.Fatalf("plik b: %+v", f)
+	}
+	if f := svc.File(b, "c"); f.Status != "too_big" {
+		t.Fatalf("plik c: %+v", f)
+	}
+	if p := svc.Doc(b, "a", 0); p.Status != "" || !strings.Contains(p.Text, "treść dokumentu a") {
+		t.Fatalf("tekst a: %+v", p)
 	}
 
 	// Slug spoza kręgu nie trafia nawet do kolejki.
+	for len(seen) > 0 {
+		<-seen
+	}
+	if f := svc.File(b, "cudzy"); f.Status != "not_found" {
+		t.Fatalf("plik spoza kręgu: %+v", f)
+	}
 	if p := svc.Doc(b, "cudzy", 0); p.Status != "not_found" {
 		t.Fatalf("dokument spoza kręgu: %+v", p)
 	}
 	select {
 	case op := <-seen:
-		if strings.Contains(string(op.Args), "cudzy") {
-			t.Fatal("slug spoza kręgu poszedł do skarbca")
-		}
+		t.Fatalf("slug spoza kręgu poszedł do skarbca: %s", op.Args)
 	case <-time.After(50 * time.Millisecond):
 	}
 }
 
-func TestDocsOfflineDoNotWait(t *testing.T) {
+func TestIndexOfflineDoesNotWait(t *testing.T) {
 	br := fakeBridge{l: mysloodsiewnia.New(), q: mysloodsiewnia.NewQueue()}
 	svc := NewService(cfgWith(fixture(t), []string{"doc:a"}, time.Now().Add(time.Hour)), br)
 	b, _ := svc.Open(phrase, "ip")
 	start := time.Now()
-	p := svc.Docs(b)
-	if p[0].Status != "offline" || time.Since(start) > time.Second {
-		t.Fatalf("offline: %+v po %v", p, time.Since(start))
+	docs, stat := svc.Index(b)
+	if stat != "offline" || len(docs) != 1 || docs[0].Slug != "a" || time.Since(start) > time.Second {
+		t.Fatalf("offline: %q %+v po %v", stat, docs, time.Since(start))
 	}
-	if !strings.Contains(RenderWith(b, "k", "x", p, nil), "wyłączony") {
-		t.Error("paczka nie mówi, że skarbiec jest wyłączony")
+	if f := svc.File(b, "a"); f.Status != "offline" {
+		t.Fatalf("plik offline: %+v", f)
 	}
 }

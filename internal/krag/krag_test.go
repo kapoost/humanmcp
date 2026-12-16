@@ -3,7 +3,6 @@ package krag
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -136,32 +135,6 @@ func TestResolveRecordsMissingScopes(t *testing.T) {
 	}
 	if len(b.Missing) != 2 {
 		t.Errorf("Missing = %v, chcę dwa wpisy", b.Missing)
-	}
-}
-
-func TestRenderCarriesBodiesAndExpiry(t *testing.T) {
-	dir := fixture(t)
-	cfg := cfgWith(dir, fullScopes(), time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC))
-	b, ok := Resolve(cfg, phrase)
-	if !ok {
-		t.Fatal("Resolve odrzuciło poprawną frazę")
-	}
-	out := Render(b, "kapoost", "kapoost.humanmcp.net")
-
-	for _, want := range []string{
-		"Jestem Mira",             // treść promptu persony
-		"Czytaj diff, nie pliki.", // treść skilla
-		"1 March 2027",            // data wygaśnięcia
-		"kapoost",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("render nie zawiera %q", want)
-		}
-	}
-	// Slug przyjaciela służy do audytu po stronie serwera i nie ma prawa
-	// pojawić się w tekście, który przyjaciel wkleja gdzie indziej.
-	if strings.Contains(out, "antek") {
-		t.Error("render ujawnia slug tokenu przyjaciela")
 	}
 }
 

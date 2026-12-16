@@ -1,6 +1,7 @@
 package v2_test
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,36 +16,73 @@ import (
 	"github.com/kapoost/humanmcp-go/internal/rituals"
 )
 
-// open_krag needs nothing but the password: no session, no header.
-func TestOpenKragWithPasswordOnly(t *testing.T) {
+const (
+	kragSkillBody = "Trzymaj kurs na latarnię."
+	kragMiraBody  = "Jestem Mira. Pytam o założenia zanim o rozwiązania. OSTATNIE ZDANIE MIRY."
+	kragHermes    = "Jestem Hermes. ZDANIE KTORE NIE MOZE WYCIEC."
+)
+
+func kragToolFixture(t *testing.T) http.Handler {
+	t.Helper()
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "skills"), 0o755); err != nil {
-		t.Fatal(err)
+	for _, sub := range []string{"skills", "personas"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	skill := `{"slug":"ster","category":"zeglarstwo","title":"Ster","body":"Trzymaj kurs na latarnię."}`
-	if err := os.WriteFile(filepath.Join(dir, "skills", "ster.json"), []byte(skill), 0o644); err != nil {
-		t.Fatal(err)
+	skill := `{"slug":"ster","category":"zeglarstwo","title":"Ster","body":"` + kragSkillBody + `"}`
+	files := map[string]string{
+		"skills/ster.json":   skill,
+		"personas/mira.md":   "---\nslug: mira\ntitle: Mira\nrole: architektura\n---\n" + kragMiraBody + "\n",
+		"personas/hermes.md": "---\nslug: hermes\ntitle: Hermes\nrole: proces\n---\n" + kragHermes + "\n",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	cfg := &config.Config{AuthorName: "kapoost", ContentDir: dir, EditToken: "testtoken",
 		FriendTokens: map[string]*config.FriendTokenSpec{
-			"zaloga": {Token: "Wiatr od lądu", Scopes: []string{"skill:ster", "doc:log"},
+			"zaloga": {Token: "Wiatr od lądu", Scopes: []string{"skill:ster", "persona:mira", "doc:log"},
 				ExpiresAt: time.Date(2099, 12, 31, 0, 0, 0, 0, time.UTC)},
 		}}
-	h := v2.New(cfg, mcp.NewBackend(cfg, content.NewStore(dir), auth.New("testtoken"), rituals.New(cfg)))
+	return v2.New(cfg, mcp.NewBackend(cfg, content.NewStore(dir), auth.New("testtoken"), rituals.New(cfg)))
+}
 
-	got := callV2Tool(t, h, "open_krag", map[string]any{"phrase": "wiatr-od-ladu"}, map[string]string{"Fly-Client-IP": "192.0.2.1"})
-	for _, want := range []string{"Trzymaj kurs na latarnię.", "bezterminowa", "wyłączony"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("open_krag nie zawiera %q:\n%s", want, got)
+// Spis bez treści; każdy zasób osobno; samo hasło, bez sesji i nagłówków.
+func TestOpenKragIndexThenOneItem(t *testing.T) {
+	h := kragToolFixture(t)
+	ip := map[string]string{"Fly-Client-IP": "192.0.2.1"}
+	call := func(args map[string]any) string { return callV2Tool(t, h, "open_krag", args, ip) }
+
+	index := call(map[string]any{"phrase": "wiatr-od-ladu"})
+	for _, want := range []string{"skill:ster", "persona:mira", "doc:log", "bezterminowy", "wyłączony"} {
+		if !strings.Contains(index, want) {
+			t.Errorf("spis nie zawiera %q:\n%s", want, index)
 		}
 	}
-	if strings.Contains(got, "zaloga") {
-		t.Error("open_krag ujawnia slug kręgu")
+	for _, leak := range []string{kragSkillBody, kragMiraBody, "zaloga", "hermes"} {
+		if strings.Contains(index, leak) {
+			t.Errorf("spis zawiera %q — miał być bez treści", leak)
+		}
+	}
+
+	if got := call(map[string]any{"phrase": "wiatr od lądu", "item": "skill:ster"}); !strings.Contains(got, kragSkillBody) {
+		t.Errorf("skill: %q", got)
+	}
+	// Narada u przyjaciela potrzebuje pełnego promptu, do ostatniego zdania.
+	if got := call(map[string]any{"phrase": "wiatr od lądu", "item": "persona:mira"}); !strings.Contains(got, kragMiraBody) {
+		t.Errorf("persona: %q", got)
+	}
+	if got := call(map[string]any{"phrase": "wiatr od lądu", "item": "doc:log"}); !strings.Contains(got, "wyłączony") {
+		t.Errorf("dokument przy wyłączonym skarbcu: %q", got)
+	}
+	for _, item := range []string{"persona:hermes", "doc:cudzy", "skill:nie-ma", "cokolwiek"} {
+		if got := call(map[string]any{"phrase": "wiatr od lądu", "item": item}); got != "Nie ma takiego kręgu." || strings.Contains(got, kragHermes) {
+			t.Errorf("%s spoza kręgu: %q", item, got)
+		}
 	}
 	if miss := callV2Tool(t, h, "open_krag", map[string]any{"phrase": "zła fraza"}, map[string]string{"Fly-Client-IP": "192.0.2.2"}); miss != "Nie ma takiego kręgu." {
 		t.Errorf("złe hasło: %q", miss)
-	}
-	if other := callV2Tool(t, h, "open_krag", map[string]any{"phrase": "wiatr od lądu", "doc_slug": "cudzy"}, map[string]string{"Fly-Client-IP": "192.0.2.1"}); other != "Nie ma takiego kręgu." {
-		t.Errorf("dokument spoza kręgu: %q", other)
 	}
 }
