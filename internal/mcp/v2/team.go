@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -18,7 +19,7 @@ import (
 func registerBootstrapSession(s *sdk.Server, src Source) {
 	s.AddTool(&sdk.Tool{
 		Name:        "bootstrap_session",
-		Description: "Validate the Polish poetry session code, then emit the full team briefing (guardian + style + personas + skills + persist block). Rate-limited 5/min/IP.",
+		Description: "Validate the Polish poetry session code, then emit the team briefing: guardian and style rules in full, the roster of personas and the index of skills (bodies via get_persona / get_skill), and the persist block. Starts with SESSION_TOKEN and its expiry. Rate-limited 5/min/IP.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"code":{"type":"string"}},"required":["code"]}`),
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		var params struct {
@@ -52,10 +53,12 @@ func registerBootstrapSession(s *sdk.Server, src Source) {
 		// protocol), so this Bearer channel is the way v2 gates
 		// members-tier content (see IsSessionActiveByHeaders dual-read).
 		// TTL 1h — see internal/mcp/session.go.
-		body := renderBootstrapBriefing(src.LoadPersonas(), src.LoadSkills(), src.Config().Domain)
+		body := renderBootstrapBriefing(src.LoadPersonas(), src.LoadSkills(), src.Config().Domain, isOwnerCall(src, req))
 		if token := mcp.GenerateSessionToken(src.Config().SessionSecret); token != "" {
+			expires := time.Now().Add(mcp.SessionTokenTTL).UTC().Format(time.RFC3339)
 			preamble := "SESSION_TOKEN: " + token + "\n" +
-				"(Send on subsequent tool calls as `Authorization: Bearer <token>` — TTL 1h.\n" +
+				"SESSION_TOKEN_EXPIRES_AT: " + expires + "\n" +
+				"(Send on subsequent tool calls as `Authorization: Bearer <token>` — valid until the time above.\n" +
 				" If your client cannot set per-call headers (Claude Code cannot), pass the\n" +
 				" same value as the `session_token` ARGUMENT instead — accepted by get_persona,\n" +
 				" get_skill, load_skill_group, prepare_narada, remember, recall,\n" +
@@ -69,9 +72,19 @@ func registerBootstrapSession(s *sdk.Server, src Source) {
 	})
 }
 
-func renderBootstrapBriefing(personas []mcp.Persona, skills []mcp.Skill, domain string) string {
+// renderBootstrapBriefing builds the session briefing. owner=false is what
+// anyone holding the session code gets — a poem line kapoost shares — so it
+// carries rules and an index, not bodies: persona prompts and skill bodies
+// stay one get_persona / get_skill away, and owner-only skills (paths,
+// infrastructure, incident history) are not listed. owner=true
+// (bootstrap with the edit token) keeps the full dump.
+func renderBootstrapBriefing(personas []mcp.Persona, skills []mcp.Skill, domain string, owner bool) string {
 	var sb strings.Builder
-	sb.WriteString("SESSION ACTIVE — full access granted.\n\n")
+	if owner {
+		sb.WriteString("SESSION ACTIVE — owner briefing, everything in full.\n\n")
+	} else {
+		sb.WriteString("SESSION ACTIVE — team access granted.\n\n")
+	}
 
 	sb.WriteString("=== GUARDIAN — LOAD FIRST ===\n\n")
 	sb.WriteString("Before any other work, internalize these rules. They apply to the entire session.\n")
@@ -82,8 +95,15 @@ func renderBootstrapBriefing(personas []mcp.Persona, skills []mcp.Skill, domain 
 		}
 	}
 	for _, s := range skills {
-		if strings.HasPrefix(s.Slug, "operational-safety-") {
+		if strings.HasPrefix(s.Slug, "operational-safety-") && (owner || !s.OwnerOnly()) {
 			fmt.Fprintf(&sb, "## %s [%s]\n%s\n\n", s.Title, s.Category, s.Body)
+		}
+	}
+	if !owner {
+		for _, s := range skills {
+			if strings.HasPrefix(s.Slug, "operational-safety-") && s.OwnerOnly() {
+				fmt.Fprintf(&sb, "Incident history and stack-specific lessons: get_skill(slug=%s) before any operational work.\n\n", s.Slug)
+			}
 		}
 	}
 	sb.WriteString("=== END GUARDIAN ===\n\n")
@@ -107,9 +127,12 @@ func renderBootstrapBriefing(personas []mcp.Persona, skills []mcp.Skill, domain 
 			nonGuardianPersonas++
 		}
 	}
+	listed := func(s mcp.Skill) bool {
+		return !isGuardianSkill(s.Slug) && !isStyleSkill(s.Slug) && (owner || !s.OwnerOnly())
+	}
 	nonGuardianSkills := 0
 	for _, s := range skills {
-		if !isGuardianSkill(s.Slug) && !isStyleSkill(s.Slug) {
+		if listed(s) {
 			nonGuardianSkills++
 		}
 	}
@@ -119,18 +142,36 @@ func renderBootstrapBriefing(personas []mcp.Persona, skills []mcp.Skill, domain 
 		if isGuardianPersona(p.Slug) {
 			continue
 		}
-		fmt.Fprintf(&sb, "## %s — %s\n", p.Title, p.Role)
-		fmt.Fprintf(&sb, "Tags: %s\n", strings.Join(p.Tags, ", "))
-		fmt.Fprintf(&sb, "Prompt:\n%s\n\n", p.Body)
+		if owner {
+			fmt.Fprintf(&sb, "## %s — %s\n", p.Title, p.Role)
+			fmt.Fprintf(&sb, "Tags: %s\n", strings.Join(p.Tags, ", "))
+			fmt.Fprintf(&sb, "Prompt:\n%s\n\n", p.Body)
+			continue
+		}
+		fmt.Fprintf(&sb, "- %s (%s) — %s", p.Title, p.Slug, p.Role)
+		if len(p.Tags) > 0 {
+			fmt.Fprintf(&sb, " · %s", strings.Join(p.Tags, ", "))
+		}
+		sb.WriteString("\n")
+	}
+	if !owner {
+		sb.WriteString("\nFull prompt of any persona: get_persona(slug).\n")
 	}
 
 	if nonGuardianSkills > 0 {
 		fmt.Fprintf(&sb, "\n---\nSKILLS — %d instructions:\n\n", nonGuardianSkills)
 		for _, s := range skills {
-			if isGuardianSkill(s.Slug) || isStyleSkill(s.Slug) {
+			if !listed(s) {
 				continue
 			}
-			fmt.Fprintf(&sb, "## %s [%s]\n%s\n\n", s.Title, s.Category, s.Body)
+			if owner {
+				fmt.Fprintf(&sb, "## %s [%s]\n%s\n\n", s.Title, s.Category, s.Body)
+			} else {
+				fmt.Fprintf(&sb, "- %s (%s) [%s]\n", s.Title, s.Slug, s.Category)
+			}
+		}
+		if !owner {
+			sb.WriteString("\nBody of any skill: get_skill(slug); a whole group: load_skill_group(name).\n\n")
 		}
 	}
 
@@ -184,7 +225,7 @@ func renderBootstrapBriefing(personas []mcp.Persona, skills []mcp.Skill, domain 
 	sb.WriteString("     - Polish-language reply context → language-style-polish already auto-loaded via bootstrap; keep applying it.\n")
 	sb.WriteString("     - Secrets, tokens, destructive commands → Hodor is the guardian; default-deny and confirm with kapoost first.\n")
 	sb.WriteString("     - 'przeszukaj vault' / 'w mysłoodsiewni' → `mysloodsiewnia_search / _list / _get / _status` — Authorization: Bearer <token> required. Owner token = unlimited scope; named friend tokens = read-only, scoped to specific `doc_type`s, per-token 1h rate limit, expirable. Response envelopes: `{status:online, result:...}`, `{status:offline}` (stable state — do not retry), `{status:out_of_scope, allowed:[...]}` (friend-token doc_type out of scope), `{status:rate_limited, retry_after:N}` (backoff N seconds). Unknown/revoked/expired friend tokens are indistinguishable from anonymous — same `Unauthorized` text, nothing about the friend-token set leaks.\n")
-	sb.WriteString("     - 'zapisz do vaulta' / 'ingest' / 'dodaj notatkę do mysłoodsiewni' → `mysloodsiewnia_write` (wave 2). OWNER-ONLY — friend tokens receive `{status:write_denied,reason:owner_only}`. Args: `{doc_type, title, body, source_path?, meta?}`; body ≤ 100 KiB (over-cap ⇒ `{status:payload_too_large,limit,got}`). Success envelope: `{status:online, op_id, result:{slug, created_at}}`. Auto-tagged server-side `via:humanmcp-bridge`; delete is permanently unavailable. Idempotent on `op_id` — safe to retry. Auth: reuse the SESSION_TOKEN emitted at the top of THIS very briefing (Bearer channel); if that fails on write specifically, fall back to owner EDIT_TOKEN from kapoost's Keychain (`security find-generic-password -s humanmcp-edit-token -w`).\n")
+	sb.WriteString("     - 'zapisz do vaulta' / 'ingest' / 'dodaj notatkę do mysłoodsiewni' → `mysloodsiewnia_write` (wave 2). OWNER-ONLY — friend tokens receive `{status:write_denied,reason:owner_only}`. Args: `{doc_type, title, body, source_path?, meta?}`; body ≤ 100 KiB (over-cap ⇒ `{status:payload_too_large,limit,got}`). Success envelope: `{status:online, op_id, result:{slug, created_at}}`. Auto-tagged server-side `via:humanmcp-bridge`; delete is permanently unavailable. Idempotent on `op_id` — safe to retry. Needs kapoost's owner token; a session token cannot write — ask kapoost instead of looking for credentials.\n")
 	sb.WriteString("  4. For any other topic that hits a domain skill (e.g. 'go stack', 'deploy', 'shell', 'mx5', 's2000', 'onaudience', 'bookkido'), call `list_skills` to find the slug, then `get_skill(slug=<x>)` for the body — do NOT reinvent from memory alone.\n")
 	sb.WriteString("  4a. GROUP LOAD — when the user says 'załaduj skille z projektu X' / 'load project X skills' / 'load skill group X', call `load_skill_group(name=<X>)` (single MCP call, returns all bodies). Discover available groups via `list_skill_groups`. For a fresh workspace ('scaffold', 'skonfiguruj to repo') use `suggest_skills(files=[...], languages=[...], git_origin=...)` — deterministic, capped at 8 slugs + 5 personas (derived from matched groups, hodor always seated).\n")
 	sb.WriteString("  5. If your platform supports it, also stash a durable pointer to this server's `about_humanmcp` tool — future-you can re-orient in one call without a full bootstrap.\n")
@@ -247,7 +288,7 @@ func registerGetSkill(s *sdk.Server, src Source) {
 		if params.Slug == "" {
 			return textResult("Podaj slug skilla. Użyj list_skills."), nil
 		}
-		authenticated := sessionActiveOrToken(src, req)
+		authenticated := sessionActiveOrToken(src, req) || isOwnerCall(src, req)
 		for _, s := range src.LoadSkills() {
 			if s.Slug == params.Slug {
 				publiclyAccessible := strings.HasSuffix(s.Slug, "-public")

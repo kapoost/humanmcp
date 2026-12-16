@@ -73,11 +73,11 @@ func registerLoadSkillGroup(s *sdk.Server, src Source) {
 		}
 		name := strings.TrimSpace(params.Name)
 		authenticated := sessionActiveOrToken(src, req)
-		return textResult(renderLoadSkillGroup(src.LoadSkills(), name, authenticated)), nil
+		return textResult(renderLoadSkillGroup(src.LoadSkills(), name, authenticated, isOwnerCall(src, req))), nil
 	})
 }
 
-func renderLoadSkillGroup(skills []mcp.Skill, name string, authenticated bool) string {
+func renderLoadSkillGroup(skills []mcp.Skill, name string, authenticated, owner bool) string {
 	var matched []mcp.Skill
 	for _, s := range skills {
 		if skillHasTag(s, name) {
@@ -111,7 +111,7 @@ func renderLoadSkillGroup(skills []mcp.Skill, name string, authenticated bool) s
 	for _, s := range matched {
 		publiclyAccessible := strings.HasSuffix(s.Slug, "-public")
 		fmt.Fprintf(&sb, "## %s [%s]\n", s.Title, s.Category)
-		if authenticated || publiclyAccessible {
+		if authenticated || owner || publiclyAccessible {
 			sb.WriteString(s.Body + "\n\n")
 		} else {
 			sb.WriteString("(body locked — call bootstrap_session with the session code to unlock)\n\n")

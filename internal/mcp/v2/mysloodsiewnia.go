@@ -152,8 +152,12 @@ func registerMysloodsiewniaSearch(s *sdk.Server, src Source) {
 		if text, stop := gate(src); stop {
 			return textResult(text), nil
 		}
-		if args.Limit <= 0 || args.Limit > 20 {
+		// Too many is clamped to the cap, not dropped to the default:
+		// limit=500 should give 20 results, not 5.
+		if args.Limit <= 0 {
 			args.Limit = 5
+		} else if args.Limit > 20 {
+			args.Limit = 20
 		}
 		return textResult(enqueueAndWait(src, mysloodsiewnia.OpSearch, args, tokenID, scopes)), nil
 	})
@@ -164,7 +168,7 @@ func registerMysloodsiewniaSearch(s *sdk.Server, src Source) {
 func registerMysloodsiewniaList(s *sdk.Server, src Source) {
 	s.AddTool(&sdk.Tool{
 		Name:        "mysloodsiewnia_list",
-		Description: "Enumerate vault documents without FTS — for browsing by type or paginating. Only the doc_types kapoost exposes are searchable; the rest of the vault is not reachable through humanMCP. Requires the owner token, a friend token, or the SESSION_TOKEN from bootstrap_session (Bearer header or session_token argument). Args: {doc_type?: string filter (note/pdf/literatura/calendar_event/...), limit?: int 1-200 default 50, offset?: int default 0}. Returns [{slug, title, doc_type, created_at, chunk_count}]. Vault offline ⇒ {status:offline}.",
+		Description: "Enumerate vault documents without FTS — for browsing by type or paginating. Only the doc_types kapoost exposes are searchable; the rest of the vault is not reachable through humanMCP. Requires the owner token, a friend token, or the SESSION_TOKEN from bootstrap_session (Bearer header or session_token argument). Args: {doc_type?: one of the doc_types kapoost exposes (others answer out_of_scope with the allowed list), limit?: int 1-200 default 50, larger is clamped to 200, offset?: int default 0}. Returns [{slug, title, doc_type, created_at, chunk_count}]. Vault offline ⇒ {status:offline}.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"doc_type":{"type":"string"},"limit":{"type":"integer"},"offset":{"type":"integer"},` + sessionTokenSchemaProp + `}}`),
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		tokenID, scopes, denied := vaultCaller(src, req)
@@ -181,11 +185,13 @@ func registerMysloodsiewniaList(s *sdk.Server, src Source) {
 				return textResult(`{"status":"invalid_args","error":"could not parse arguments"}`), nil
 			}
 		}
-		if args.Limit <= 0 || args.Limit > 200 {
+		if args.Limit <= 0 {
 			args.Limit = 50
+		} else if args.Limit > 200 {
+			args.Limit = 200
 		}
 		if args.Offset < 0 {
-			args.Offset = 0
+			return textResult(`{"status":"invalid_args","error":"offset must be >= 0"}`), nil
 		}
 		if resp, allowed := enforceRateLimit(src, tokenID); !allowed {
 			return textResult(resp), nil
@@ -226,9 +232,12 @@ func registerMysloodsiewniaGet(s *sdk.Server, src Source) {
 			return textResult(`{"status":"invalid_args","error":"doc_slug is required"}`), nil
 		}
 		if args.Offset < 0 {
-			args.Offset = 0
+			return textResult(`{"status":"invalid_args","error":"offset must be >= 0"}`), nil
 		}
-		if args.MaxChars < 0 || args.MaxChars > 200000 {
+		if args.MaxChars < 0 {
+			return textResult(`{"status":"invalid_args","error":"max_chars must be >= 0 (0 = vault default)"}`), nil
+		}
+		if args.MaxChars > 200000 {
 			args.MaxChars = 0 // vault default
 		}
 		if resp, allowed := enforceRateLimit(src, tokenID); !allowed {

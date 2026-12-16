@@ -80,13 +80,13 @@ func TestMessageTruncates(t *testing.T) {
 	dir := t.TempDir()
 	ms := NewMessageStore(dir)
 
-	long := strings.Repeat("a", 2500)
+	long := strings.Repeat("a", MaxMessageChars+500)
 	m, err := ms.Save("", long, "")
 	if err != nil {
 		t.Fatalf("Save: %v", err)
 	}
-	if len([]rune(m.Text)) > 2000 {
-		t.Errorf("text should be truncated to 280, got %d", len(m.Text))
+	if len([]rune(m.Text)) > MaxMessageChars {
+		t.Errorf("text should be truncated to %d, got %d", MaxMessageChars, len(m.Text))
 	}
 }
 

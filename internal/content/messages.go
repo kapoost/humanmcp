@@ -28,12 +28,16 @@ func NewMessageStore(contentDir string) *MessageStore {
 	return &MessageStore{dir: filepath.Join(filepath.Dir(contentDir), "messages")}
 }
 
+// MaxMessageChars caps a message body. 2000 cut agents' test reports in
+// half (2026-12-16), so it is sized for a long report, not a note.
+const MaxMessageChars = 8000
+
 // Save validates and persists a message. Returns the message ID or an error.
 func (ms *MessageStore) Save(from, text, regarding string) (*Message, error) {
 	// --- strict sanitisation ---
 
 	from = sanitiseField(from, 64)
-	text = sanitiseField(text, 2000)
+	text = sanitiseField(text, MaxMessageChars)
 	regarding = sanitiseField(regarding, 64)
 
 	if text == "" {

@@ -31,7 +31,7 @@
     {{range .Skills}}
     <div class="sk-card">
       <div class="sk-title">{{.Title}}</div>
-      <div class="sk-body">{{.Body}}</div>
+      {{if .Body}}<div class="sk-body">{{.Body}}</div>{{else}}<div class="sk-body" style="color:var(--muted)">Treść dostępna dla agentów po bootstrap_session (kod sesji od autora).</div>{{end}}
       <div class="sk-meta">
         {{if .Tags}}<span>{{join .Tags " · "}}</span>{{end}}
         {{if .UpdatedAt}}<span>updated {{formatDate .UpdatedAt}}</span>{{end}}

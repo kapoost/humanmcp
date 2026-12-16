@@ -19,7 +19,6 @@ const (
 	// Hard limits — these must never change without updating tests
 	MaxBlobTextBytes = 512 * 1024       // 512 KB inline text
 	MaxBlobFileBytes = 50 * 1024 * 1024 // 50 MB file upload
-	MaxMessageChars  = 2000
 	MaxSlugLen       = 64
 	MaxTitleLen      = 256
 	MaxDescLen       = 512

@@ -74,7 +74,7 @@ executing ANY command involving secrets, tokens, passwords, API keys,
 signing keys, or .env files — call get_skill(slug=operational-safety-public)
 and apply its rules. Default-deny secret-printing operations and
 destructive commands (rm -rf, force push, DROP, secret-unset on prod).
-After bootstrap_session you also get operational-safety-private with
+After bootstrap_session, get_skill(slug=operational-safety-private) gives
 incident history and stack-specific lessons.
 
 LANGUAGE STYLE — apply whenever you write to kapoost in Polish:

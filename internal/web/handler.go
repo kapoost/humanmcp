@@ -21,6 +21,7 @@ import (
 	"github.com/kapoost/humanmcp-go/internal/config"
 	"github.com/kapoost/humanmcp-go/internal/content"
 	"github.com/kapoost/humanmcp-go/internal/krag"
+	"github.com/kapoost/humanmcp-go/internal/mcp"
 	"github.com/kapoost/humanmcp-go/internal/mysloodsiewnia"
 	"github.com/kapoost/humanmcp-go/internal/ratelimit"
 )
@@ -1491,8 +1492,18 @@ func (h *Handler) handleTimestampUpgradeAll(w http.ResponseWriter, r *http.Reque
 }
 
 // slugify generates a URL-safe slug from a string
+// slugFold transliterates Polish (and common Latin) letters so a title like
+// "Suma człowieczeństwa" becomes suma-czlowieczenstwa, not suma-cz-owiecze-stwa.
+// Only new pieces get the new slug; existing slugs are stored and never
+// recomputed, so old links keep working.
+var slugFold = strings.NewReplacer(
+	"ą", "a", "ć", "c", "ę", "e", "ł", "l", "ń", "n", "ó", "o", "ś", "s", "ź", "z", "ż", "z",
+	"ä", "a", "ö", "o", "ü", "u", "ß", "ss", "é", "e", "è", "e", "á", "a", "í", "i", "ú", "u",
+	"č", "c", "š", "s", "ž", "z", "ř", "r", "ý", "y",
+)
+
 func slugify(s string) string {
-	s = strings.ToLower(s)
+	s = slugFold.Replace(strings.ToLower(s))
 	var b strings.Builder
 	prev := false
 	for _, r := range s {
@@ -1840,6 +1851,27 @@ type apiSkill struct {
 	Tags      []string `json:"tags,omitempty"`
 	UpdatedAt string   `json:"updated_at,omitempty"`
 	UpdatedBy string   `json:"updated_by,omitempty"`
+}
+
+// visibleSkills is what /skills may show. Same rule as get_skill over MCP:
+// anyone sees titles and tags, -public skills in full; bodies of the rest
+// wait behind the session code; owner-only skills (-private, tag
+// owner-only) do not appear at all unless kapoost himself is looking.
+func visibleSkills(skills []apiSkill, owner bool) []apiSkill {
+	if owner {
+		return skills
+	}
+	out := make([]apiSkill, 0, len(skills))
+	for _, s := range skills {
+		if (mcp.Skill{Slug: s.Slug, Tags: s.Tags}).OwnerOnly() {
+			continue
+		}
+		if !strings.HasSuffix(s.Slug, "-public") {
+			s.Body = ""
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 func (h *Handler) loadSkills() []apiSkill {
@@ -2676,7 +2708,7 @@ func (h *Handler) handlePersonasPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleSkillsPage(w http.ResponseWriter, r *http.Request) {
-	skills := h.loadSkills()
+	skills := visibleSkills(h.loadSkills(), h.auth.IsOwner(r))
 	type skillGroup struct {
 		Name   string
 		Skills []apiSkill

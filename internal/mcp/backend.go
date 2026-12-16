@@ -41,6 +41,23 @@ type Skill struct {
 	UpdatedBy string   `json:"updated_by,omitempty"`
 }
 
+// OwnerOnly reports whether a skill carries operational detail (paths,
+// infrastructure, incident history): a slug ending in -private, or the tag
+// owner-only. Such skills are left out of the guest briefing and the public
+// /skills page. get_skill still serves them to a session, because kapoost's
+// own agents reach this server with the session code, not the edit token.
+func (s Skill) OwnerOnly() bool {
+	if strings.HasSuffix(s.Slug, "-private") {
+		return true
+	}
+	for _, t := range s.Tags {
+		if strings.EqualFold(strings.TrimSpace(t), "owner-only") {
+			return true
+		}
+	}
+	return false
+}
+
 // Backend owns every store, rate limiter, and long-lived worker the v2 SDK
 // handler needs to answer a tool call. One instance per process, constructed
 // at boot in cmd/server/main.go.

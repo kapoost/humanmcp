@@ -88,6 +88,7 @@ func New(cfg *config.Config, src Source) http.Handler {
 		Name:    "humanMCP — kapoost",
 		Version: "0.2.0-dev",
 	}, &sdk.ServerOptions{Instructions: instructions})
+	server.AddReceivingMiddleware(annotateTools)
 
 	// discovery
 	registerAboutHumanmcp(server, cfg)

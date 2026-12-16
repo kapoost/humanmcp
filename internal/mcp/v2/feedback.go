@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -68,7 +69,7 @@ func registerLeaveComment(s *sdk.Server, src Source) {
 func registerLeaveMessage(s *sdk.Server, src Source) {
 	s.AddTool(&sdk.Tool{
 		Name:        "leave_message",
-		Description: "Send kapoost a longer message. context REQUIRED (why you're writing / which piece / which task). contact optional — without it no reply is possible.",
+		Description: "Send kapoost a longer message (up to 8000 characters including the context line; longer is cut and the reply says so). context REQUIRED (why you're writing / which piece / which task). contact optional — without it no reply is possible.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"},"context":{"type":"string"},"contact":{"type":"string"},"from":{"type":"string"},"regarding":{"type":"string"}},"required":["text","context"]}`),
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		var a struct {
@@ -98,6 +99,7 @@ func registerLeaveMessage(s *sdk.Server, src Source) {
 		body.WriteString("\n")
 		body.WriteString(a.Text)
 
+		cut := utf8.RuneCountInString(body.String()) > content.MaxMessageChars
 		m, err := src.MsgStore().Save(a.From, body.String(), a.Regarding)
 		if err != nil {
 			return textResult("Could not save message: " + err.Error()), nil
@@ -107,6 +109,9 @@ func registerLeaveMessage(s *sdk.Server, src Source) {
 		var reply strings.Builder
 		fmt.Fprintf(&reply, "Message saved.\nID: %s\nTime: %s UTC\n\n",
 			m.ID, m.At.Format("2006-01-02 15:04"))
+		if cut {
+			fmt.Fprintf(&reply, "Note: the message was longer than %d characters and was cut there. Send the rest as a second message.\n\n", content.MaxMessageChars)
+		}
 		if a.Contact != "" {
 			fmt.Fprintf(&reply, "Contact recorded: %s\n", a.Contact)
 			reply.WriteString("kapoost reviews the inbox on his own schedule — no ETA is promised. If he decides to reply, it will go to the contact above.\n")
