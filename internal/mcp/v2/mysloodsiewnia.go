@@ -102,7 +102,7 @@ const ownerSlug = "owner"
 func registerMysloodsiewniaStatus(s *sdk.Server, src Source) {
 	s.AddTool(&sdk.Tool{
 		Name:        "mysloodsiewnia_status",
-		Description: "Read-only liveness probe on kapoost's local vault (mysłoodsiewnia). Returns {status: online|degraded|offline, last_seen, commit_sha, personas_updated_at, skills_updated_at}. Offline is a stable state — retry later, don't escalate. Requires the owner token, a friend token, or the SESSION_TOKEN from bootstrap_session (Bearer header or session_token argument).",
+		Description: "Read-only liveness probe on kapoost's local vault (mysłoodsiewnia). Returns {status: online|degraded|offline, note, last_seen, disks, commit_sha, personas_updated_at, skills_updated_at}. note is one Polish sentence for the user: whether the Mac is offline (and since when) or an external disk with originals is detached — pass it on as is. Offline is a stable state — retry later, don't escalate. Requires the owner token, a friend token, or the SESSION_TOKEN from bootstrap_session (Bearer header or session_token argument).",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` + sessionTokenSchemaProp + `}}`),
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		tokenID, _, denied := vaultCaller(src, req)
@@ -380,6 +380,11 @@ func renderBridgeStatus(snap mysloodsiewnia.Snapshot) string {
 	}
 	if snap.Status == mysloodsiewnia.StatusDegraded {
 		out["reason"] = snap.DegradedReason
+	}
+	// note: one sentence for the agent to pass on to its user as is.
+	out["note"] = snap.Availability(time.Now())
+	if len(snap.Disks) > 0 {
+		out["disks"] = snap.Disks
 	}
 	if snap.CommitSHA != "" {
 		out["commit_sha"] = snap.CommitSHA

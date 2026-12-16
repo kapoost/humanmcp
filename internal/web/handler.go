@@ -3025,7 +3025,6 @@ func (h *Handler) SetMCPToolCount(n int) { h.mcpToolCount = n }
 // the vault reachable right now?". Call once at startup from main.go.
 func (h *Handler) SetLiveness(l *mysloodsiewnia.Liveness) { h.liveness = l }
 
-
 // vaultOnline centralises the nil-check so callers don't have to. Nil
 // liveness ⇒ we're not measuring ⇒ don't claim online.
 func (h *Handler) vaultOnline() bool {

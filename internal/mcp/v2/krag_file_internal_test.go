@@ -52,7 +52,7 @@ func TestKragDocComesAsOriginalFile(t *testing.T) {
 						"name": "notatka.md", "mime": "text/markdown; charset=utf-8", "size": 6,
 						"data": base64.StdEncoding.EncodeToString([]byte("# Rejs"))}})
 				case op.Kind == mysloodsiewnia.OpKragFile:
-					res, _ = json.Marshal(map[string]any{"found": true, "file": nil})
+					res, _ = json.Marshal(map[string]any{"found": true, "file": nil, "file_state": "detached", "volume": "myslo"})
 				default:
 					res, _ = json.Marshal(map[string]any{"found": true, "doc": map[string]any{
 						"slug": a.Slug, "title": "Skan", "text": "TEKST Z INDEKSU", "total_chars": 15}})
@@ -87,7 +87,7 @@ func TestKragDocComesAsOriginalFile(t *testing.T) {
 	}
 
 	txt := kragDoc(svc, b, "skan", "", 0).Content[0].(*sdk.TextContent).Text
-	if !strings.Contains(txt, "TEKST Z INDEKSU") || !strings.Contains(txt, "Oryginału nie ma") {
+	if !strings.Contains(txt, "TEKST Z INDEKSU") || !strings.Contains(txt, "dysku zewnętrznym „myslo”, który jest teraz odłączony") {
 		t.Fatalf("bez pliku: %q", txt)
 	}
 	txt = kragDoc(svc, b, "ksiazka", "text", 0).Content[0].(*sdk.TextContent).Text

@@ -56,7 +56,7 @@ func TestOpenKragIndexThenOneItem(t *testing.T) {
 	call := func(args map[string]any) string { return callV2Tool(t, h, "open_krag", args, ip) }
 
 	index := call(map[string]any{"phrase": "wiatr-od-ladu"})
-	for _, want := range []string{"skill:ster", "persona:mira", "doc:log", "bezterminowy", "wyłączony"} {
+	for _, want := range []string{"skill:ster", "persona:mira", "doc:log", "bezterminowy", "Dostępność:", "nie jest podłączony"} {
 		if !strings.Contains(index, want) {
 			t.Errorf("spis nie zawiera %q:\n%s", want, index)
 		}
@@ -74,7 +74,7 @@ func TestOpenKragIndexThenOneItem(t *testing.T) {
 	if got := call(map[string]any{"phrase": "wiatr od lądu", "item": "persona:mira"}); !strings.Contains(got, kragMiraBody) {
 		t.Errorf("persona: %q", got)
 	}
-	if got := call(map[string]any{"phrase": "wiatr od lądu", "item": "doc:log"}); !strings.Contains(got, "wyłączony") {
+	if got := call(map[string]any{"phrase": "wiatr od lądu", "item": "doc:log"}); !strings.Contains(got, "nie jest podłączony") || !strings.Contains(got, "Skille i persony") {
 		t.Errorf("dokument przy wyłączonym skarbcu: %q", got)
 	}
 	for _, item := range []string{"persona:hermes", "doc:cudzy", "skill:nie-ma", "cokolwiek"} {

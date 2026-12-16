@@ -53,7 +53,7 @@ func registerOpenKrag(s *sdk.Server, src Source) {
 		}
 		if args.Item == "" {
 			docs, stat := svc.Index(b)
-			return textResult(renderKragIndex(b, docs, stat, src.Config().AuthorName)), nil
+			return textResult(renderKragIndex(b, docs, stat, svc.Availability(), src.Config().AuthorName)), nil
 		}
 		kind, slug := krag.ParseItem(args.Item)
 		switch kind {
@@ -101,9 +101,9 @@ func kragDoc(svc *krag.Service, b *krag.Bundle, slug, as string, offset int) *sd
 		}
 		switch f.Status {
 		case "offline":
-			return textResult("Skarbiec, w którym leży ten dokument, jest teraz wyłączony. Spróbuj później.")
+			return textResult(svc.Availability() + " Skille i persony z kręgu działają bez niego.")
 		case "no_file":
-			why = "Oryginału nie ma teraz na dysku (np. odłączony dysk) — poniżej tekst z indeksu.\n\n"
+			why = krag.WhyNoFile(f.State, f.Volume) + " Poniżej tekst z indeksu skarbca.\n\n"
 		case "too_big":
 			why = fmt.Sprintf("Oryginał ma %d MB, więcej niż %d MB, które krąg oddaje w całości — poniżej tekst z indeksu.\n\n", f.Size>>20, krag.FileCap>>20)
 		case "busy":
@@ -113,7 +113,7 @@ func kragDoc(svc *krag.Service, b *krag.Bundle, slug, as string, offset int) *sd
 	return textResult(why + krag.RenderDoc(svc.Doc(b, slug, offset), more))
 }
 
-func renderKragIndex(b *krag.Bundle, docs []krag.DocInfo, stat, author string) string {
+func renderKragIndex(b *krag.Bundle, docs []krag.DocInfo, stat, avail, author string) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "# Krąg od %s\n\n", author)
 	sb.WriteString("Spis zasobów. Każdy pobierasz osobno: open_krag z tym samym hasłem i item=<id z nawiasu>.\n")
@@ -138,9 +138,10 @@ func renderKragIndex(b *krag.Bundle, docs []krag.DocInfo, stat, author string) s
 	}
 	if len(docs) > 0 {
 		sb.WriteString("## Dokumenty\n\n")
+		fmt.Fprintf(&sb, "_Dostępność: %s_\n\n", avail)
 		switch stat {
 		case "offline":
-			sb.WriteString("_Skarbiec jest teraz wyłączony: dokumenty widać tylko z nazwy, pobierzesz je, gdy wróci._\n\n")
+			sb.WriteString("_Dokumenty widać teraz tylko z nazwy; pobierzesz je, gdy skarbiec wróci._\n\n")
 		case "timeout", "error":
 			sb.WriteString("_Skarbiec nie odpowiedział na czas; nazwy poniżej, szczegóły przy pobraniu._\n\n")
 		}
@@ -156,6 +157,10 @@ func renderKragIndex(b *krag.Bundle, docs []krag.DocInfo, stat, author string) s
 				if d.FileBytes > krag.FileCap {
 					sb.WriteString(" (za duży na całość: tylko tekst)")
 				}
+			case d.FileState == "detached":
+				fmt.Fprintf(&sb, " — oryginał na odłączonym dysku „%s”, teraz tylko tekst z indeksu", d.Volume)
+			case d.FileState == "missing":
+				sb.WriteString(" — oryginału brak na dysku, tylko tekst z indeksu")
 			default:
 				sb.WriteString(" — tylko tekst z indeksu")
 			}

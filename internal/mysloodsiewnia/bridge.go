@@ -54,6 +54,7 @@ type heartbeatBody struct {
 	PersonasUpdatedAt time.Time `json:"personas_updated_at"`
 	SkillsUpdatedAt   time.Time `json:"skills_updated_at"`
 	FTSHealthy        bool      `json:"fts_healthy"`
+	Disks             []Disk    `json:"disks"`
 }
 
 func (b *Bridge) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
@@ -75,6 +76,10 @@ func (b *Bridge) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b.Liveness.Update(body.CommitSHA, body.PersonasUpdatedAt, body.SkillsUpdatedAt, body.FTSHealthy)
+	if len(body.Disks) > 32 { // a vault has a handful of disks; refuse to store a flood
+		body.Disks = body.Disks[:32]
+	}
+	b.Liveness.UpdateDisks(body.Disks)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ack":         true,
 		"server_time": time.Now().UTC().Format(time.RFC3339),

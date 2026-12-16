@@ -25,7 +25,31 @@ type DocInfo struct {
 	DocType   string `json:"doc_type"`
 	FileType  string `json:"file_type"`  // "pdf", "txt", … ; "" when no original is on disk
 	FileBytes int64  `json:"file_bytes"` // size of that original
+	FileState string `json:"file_state"` // file, detached, missing, none
+	Volume    string `json:"volume"`     // the detached disk, for detached
 	Found     bool   `json:"found"`
+}
+
+// Availability is the vault's plain-language state for the reader: Mac
+// offline since when, index rebuilding, external disk detached.
+func (s *Service) Availability() string {
+	if s.bridge == nil || s.bridge.Liveness() == nil {
+		return "Skarbiec nie jest podłączony do tego serwera."
+	}
+	return s.bridge.Liveness().Get().Availability(time.Now())
+}
+
+// WhyNoFile turns the vault's file_state into a sentence for the reader.
+func WhyNoFile(state, volume string) string {
+	switch state {
+	case "detached":
+		return "Oryginał leży na dysku zewnętrznym „" + volume + "”, który jest teraz odłączony."
+	case "missing":
+		return "Oryginału nie ma tam, gdzie skarbiec go zapisał (plik usunięty albo przeniesiony)."
+	case "none":
+		return "Ten dokument nie ma pliku oryginału, jest tylko tekst."
+	}
+	return "Oryginał jest teraz niedostępny."
 }
 
 // Index asks the vault what the krąg's documents are. status is "" when the
@@ -79,6 +103,8 @@ type File struct {
 	Data   []byte
 	Size   int64
 	Status string // "" ok; offline, timeout, error, not_found, no_file, too_big, busy
+	State  string // for no_file: detached, missing, none
+	Volume string // for detached
 }
 
 // File fetches the original of one krąg document through the bridge.
@@ -117,7 +143,9 @@ func (s *Service) File(b *Bundle, slug string) File {
 			Size int64  `json:"size"`
 			Data string `json:"data"`
 		} `json:"file"`
-		TooBig int64 `json:"too_big"`
+		TooBig    int64  `json:"too_big"`
+		FileState string `json:"file_state"`
+		Volume    string `json:"volume"`
 	}
 	if json.Unmarshal(done.Result, &res) != nil {
 		f.Status = "error"
@@ -129,7 +157,7 @@ func (s *Service) File(b *Bundle, slug string) File {
 	case res.TooBig > 0:
 		f.Status, f.Size = "too_big", res.TooBig
 	case res.File == nil:
-		f.Status = "no_file"
+		f.Status, f.State, f.Volume = "no_file", res.FileState, res.Volume
 	default:
 		data, err := base64.StdEncoding.DecodeString(res.File.Data)
 		if err != nil || int64(len(data)) > FileCap {
