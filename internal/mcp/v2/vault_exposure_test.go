@@ -171,3 +171,23 @@ func TestParseVaultTypes(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+// TestSessionSecretIsNotACredential pins the 2026-12-16 cleanup: the key
+// that signs session tokens is neither an owner token nor a session code.
+func TestSessionSecretIsNotACredential(t *testing.T) {
+	dir := t.TempDir()
+	cfg := &config.Config{AuthorName: "t", ContentDir: dir, EditToken: "testtoken",
+		SessionSecret: "signing-only-secret", VaultTypes: []string{"literatura"}}
+	backend := mcp.NewBackend(cfg, content.NewStore(dir), auth.New("testtoken"), rituals.New(cfg))
+	h := v2.New(cfg, backend)
+	got := callV2Tool(t, h, "mysloodsiewnia_list", map[string]any{}, map[string]string{"Authorization": "Bearer signing-only-secret"})
+	if !strings.HasPrefix(got, "Unauthorized") {
+		t.Fatalf("session secret accepted as owner token: %q", got)
+	}
+	if backend.ValidateSessionCode("signing-only-secret") {
+		t.Fatal("session secret accepted as a session code")
+	}
+	if !backend.IsOwnerRequestByHeaders(map[string][]string{"Authorization": {"Bearer testtoken"}}) {
+		t.Fatal("edit token no longer accepted")
+	}
+}

@@ -9,15 +9,14 @@ import (
 	"github.com/kapoost/humanmcp-go/internal/config"
 )
 
-// ownerTokenID is the reserved slug for any request bearing the edit / agent /
-// session token. Friend tokens must never claim this value — validated at
+// ownerTokenID is the reserved slug for any request bearing the edit token. Friend tokens must never claim this value — validated at
 // config load time in a future task; for now, kapoost owns the JSON file.
 const ownerTokenID = "owner"
 
 // AuthorizeRequestByHeaders resolves a request's bearer credential and
 // returns (tokenID, grantedScopes, ok). Contract:
 //
-//   - Owner path (EditToken / AgentToken / SessionSecret): returns
+//   - Owner path (EditToken): returns
 //     ("owner", nil, true). nil scopes = unlimited; callers MUST treat
 //     tokenID=="owner" as bypassing scope + rate-limit checks.
 //   - Valid friend token (present, not expired): returns

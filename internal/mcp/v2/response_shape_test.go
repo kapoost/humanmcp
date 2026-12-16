@@ -62,13 +62,13 @@ func TestV2ResponseShapes(t *testing.T) {
 			name: "upsert_skill_anonymous",
 			tool: "upsert_skill",
 			args: map[string]any{"slug": "x", "category": "tech", "title": "T", "body": "B"},
-			want: "Unauthorized — requires agent token in Authorization: Bearer <token> header.",
+			want: "Unauthorized — requires the owner token in Authorization: Bearer <token> header.",
 		},
 		{
 			name: "delete_skill_anonymous",
 			tool: "delete_skill",
 			args: map[string]any{"slug": "x"},
-			want: "Unauthorized — requires agent token in Authorization: Bearer <token> header.",
+			want: "Unauthorized — requires the owner token in Authorization: Bearer <token> header.",
 		},
 		{
 			name: "journal_anonymous",

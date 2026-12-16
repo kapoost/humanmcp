@@ -37,11 +37,12 @@ type Config struct {
 	OwnerPublicKey  string `json:"owner_public_key"`
 	OwnerPrivateKey string `json:"owner_private_key"`
 
-	// Edit token
-	EditToken  string `json:"edit_token"`
-	AgentToken string `json:"agent_token"`
+	// Edit token — the one owner credential (Keychain humanmcp-edit-token).
+	EditToken string `json:"edit_token"`
 
-	// Session secret — for machine auth (Fly secret, rotated locally)
+	// SessionSecret signs the 1h SESSION_TOKENs that bootstrap_session
+	// hands out. It only signs: it is not an owner credential and not a
+	// session code (both were true until 2026-12-16).
 	SessionSecret string `json:"session_secret"`
 
 	// Rotating poet passwords — HMAC-selected from pool, 1h TTL
@@ -124,9 +125,6 @@ func Load() (*Config, error) {
 	}
 	if v := os.Getenv("CONTENT_DIR"); v != "" {
 		cfg.ContentDir = v
-	}
-	if v := os.Getenv("AGENT_TOKEN"); v != "" {
-		cfg.AgentToken = v
 	}
 	cfg.VaultTypes = ParseVaultTypes(os.Getenv("MYSLOODSIEWNIA_TYPES"))
 	if v := os.Getenv("SESSION_SECRET"); v != "" {

@@ -139,14 +139,12 @@ func (b *Backend) CheckBootstrapRateLimit(ip string) bool {
 
 // ── Session / auth ──────────────────────────────────────────────────────────
 
-// ValidateSessionCode reports whether the given poem fragment (or session
-// secret) unlocks a team-tier session. Diacritic-tolerant so typos still
-// match POET_POOL entries and diacritic-stripping agents get in.
+// ValidateSessionCode reports whether the given poem fragment unlocks a
+// team-tier session. Diacritic-tolerant so typos still match POET_POOL
+// entries and diacritic-stripping agents get in. The session secret is
+// deliberately not a code: it signs session tokens and nothing else.
 func (b *Backend) ValidateSessionCode(code string) bool {
 	code = strings.TrimSpace(strings.ToLower(code))
-	if b.cfg.SessionSecret != "" && code == strings.ToLower(b.cfg.SessionSecret) {
-		return true
-	}
 	normalized := normalizePoem(code)
 	current, previous := b.cfg.PickActivePoem(time.Now())
 	if current != "" && normalized == normalizePoem(strings.ToLower(current)) {
@@ -159,7 +157,7 @@ func (b *Backend) ValidateSessionCode(code string) bool {
 }
 
 // IsOwnerRequestByHeaders reports whether Authorization: Bearer <token>
-// matches any of the three configured owner tokens (edit / agent / session).
+// is the edit token — the only owner credential.
 func (b *Backend) IsOwnerRequestByHeaders(hdr http.Header) bool {
 	authHeader := hdr.Get("Authorization")
 	if !strings.HasPrefix(authHeader, "Bearer ") {
@@ -169,7 +167,7 @@ func (b *Backend) IsOwnerRequestByHeaders(hdr http.Header) bool {
 	eq := func(secret string) bool {
 		return secret != "" && subtle.ConstantTimeCompare(token, []byte(secret)) == 1
 	}
-	return eq(b.cfg.EditToken) || eq(b.cfg.AgentToken) || eq(b.cfg.SessionSecret)
+	return eq(b.cfg.EditToken)
 }
 
 // IsSessionActiveByHeaders dual-reads the two active-session channels:

@@ -115,7 +115,7 @@ func TestSessionTokenArgumentChannel(t *testing.T) {
 // lists. This pins the enumerations against the schemas, so the next gated
 // tool cannot be added to one and forgotten in the others.
 func TestSessionTokenEnumerationsMatchSchemas(t *testing.T) {
-	h, cfg := gateFixture(t)
+	h, _ := gateFixture(t)
 	listed := callV2ToolsList(t, h)
 
 	// Both texts mention plenty of tool names elsewhere, so the assertion has
@@ -125,7 +125,7 @@ func TestSessionTokenEnumerationsMatchSchemas(t *testing.T) {
 		mcp.RenderServerInstructions("example.test", 42, 20, 30),
 		"ARGUMENT to any session-gated tool", "Never re-run bootstrap_session")
 	preamble := between(t,
-		callV2Tool(t, h, "bootstrap_session", map[string]any{"code": cfg.SessionSecret}, nil),
+		callV2Tool(t, h, "bootstrap_session", map[string]any{"code": "gate fixture wiersz"}, nil),
 		"ARGUMENT instead", "Do NOT re-bootstrap")
 
 	for tool, schema := range listed {
@@ -297,6 +297,9 @@ func gateFixture(t *testing.T) (http.Handler, *config.Config) {
 		ContentDir:    dir,
 		EditToken:     "testtoken",
 		SessionSecret: "gate-fixture-secret",
+		// The session secret is not a session code; bootstrap uses the poem.
+		PoetPool:   []string{"gate fixture wiersz"},
+		PoetSecret: "gate-fixture-poet",
 	}
 	worker := rituals.New(cfg)
 	backend := mcp.NewBackend(cfg, content.NewStore(dir), auth.New("testtoken"), worker)

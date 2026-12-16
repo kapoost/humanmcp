@@ -22,7 +22,7 @@ func registerUpsertSkill(s *sdk.Server, src Source) {
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"slug":{"type":"string"},"category":{"type":"string"},"title":{"type":"string"},"body":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}}},"required":["slug","category","title","body"]}`),
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		if !ownerRequest(src, req) {
-			return textResult("Unauthorized — requires agent token in Authorization: Bearer <token> header."), nil
+			return textResult("Unauthorized — requires the owner token in Authorization: Bearer <token> header."), nil
 		}
 		var s mcp.Skill
 		if len(req.Params.Arguments) > 0 {
@@ -54,7 +54,7 @@ func registerDeleteSkill(s *sdk.Server, src Source) {
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"slug":{"type":"string"}},"required":["slug"]}`),
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		if !ownerRequest(src, req) {
-			return textResult("Unauthorized — requires agent token in Authorization: Bearer <token> header."), nil
+			return textResult("Unauthorized — requires the owner token in Authorization: Bearer <token> header."), nil
 		}
 		var params struct {
 			Slug string `json:"slug"`

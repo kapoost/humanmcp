@@ -120,7 +120,7 @@ TOOL FAMILIES (call tools/list for full tool schema):
 - provenance:  list_provenance, read_provenance (artwork chain of custody)
 - collections: list_collection, read_collection_item
 - blobs:       list_blobs, read_blob
-- editing:     upsert_skill, delete_skill (owner-only, agent token required)
+- editing:     upsert_skill, delete_skill (owner-only, owner token required)
 
 SKILL GROUPS — bulk loading by tag:
 Skills carry group tags (e.g. tags: [humanmcp, dev]). Two commands
