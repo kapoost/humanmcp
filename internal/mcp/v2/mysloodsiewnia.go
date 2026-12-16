@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -19,7 +20,78 @@ const bridgeWaitTimeout = 20 * time.Second
 // unauthorizedText is what bridge tools return without any recognized token.
 // IDENTICAL for owner-not-present AND friend-token-unknown/expired/malformed
 // (wave 3 W4 + Z3). Same string as v1 so parity_test passes.
-const unauthorizedText = "Unauthorized — mysloodsiewnia_* tools require Authorization: Bearer <edit token>."
+const unauthorizedText = "Unauthorized — mysloodsiewnia_* tools require Authorization: Bearer <edit token>, or a bootstrap_session SESSION_TOKEN (header or session_token argument)."
+
+// sessionTokenID is the tokenID stamped on reads made with a bootstrap
+// session token. The "~" keeps it out of the friend-token slug space, so a
+// friend slug can never share its rate-limit bucket or its audit name.
+const sessionTokenID = "~session"
+
+// sessionRateLimitPerHour caps reads made with session tokens. Everyone
+// holding the current poem code shares this one bucket.
+const sessionRateLimitPerHour = 120
+
+// notSharedText answers an owner or session caller when the server exposes
+// no part of the vault (MYSLOODSIEWNIA_TYPES empty).
+const notSharedText = `{"status":"not_shared","note":"No part of the vault is exposed through humanMCP."}`
+
+// vaultCaller resolves who is asking and which doc_types they may read.
+//
+// Only cfg.VaultTypes is ever reachable from here, for every caller: the
+// owner, a bootstrapped session, or a friend token, whose own scopes are
+// narrowed to it. The rest of the vault stays local. The returned scopes
+// are never empty — an empty list would read as "no filter" on the vault
+// side, so it is refused here instead (friends get the anonymous text,
+// keeping the W4 rule that nothing reveals a token's shape).
+func vaultCaller(src Source, req *sdk.CallToolRequest) (tokenID string, scopes []string, denied string) {
+	var hdr http.Header
+	if req != nil && req.Extra != nil {
+		hdr = req.Extra.Header
+	}
+	tokenID, friendScopes, ok := src.AuthorizeRequestByHeaders(hdr)
+	if !ok {
+		if !sessionActiveOrToken(src, req) {
+			return "", nil, unauthorizedText
+		}
+		tokenID = sessionTokenID
+	}
+	var allowed []string
+	if cfg := src.Config(); cfg != nil {
+		allowed = cfg.VaultTypes
+	}
+	if tokenID == ownerSlug || tokenID == sessionTokenID {
+		scopes = append([]string(nil), allowed...)
+		if len(scopes) == 0 {
+			return "", nil, notSharedText
+		}
+		return tokenID, scopes, ""
+	}
+	scopes = narrowScopes(config.VaultScopes(friendScopes), allowed)
+	if len(scopes) == 0 {
+		return "", nil, unauthorizedText
+	}
+	return tokenID, scopes, ""
+}
+
+// narrowScopes keeps the friend's vault scopes that the server exposes; a
+// friend "*" means everything exposed, never more.
+func narrowScopes(friend, allowed []string) []string {
+	want := map[string]bool{}
+	all := false
+	for _, s := range friend {
+		if s == "*" {
+			all = true
+		}
+		want[s] = true
+	}
+	var out []string
+	for _, t := range allowed {
+		if all || want[t] {
+			out = append(out, t)
+		}
+	}
+	return out
+}
 
 // ownerSlug is the tokenID stamped on requests that carry the edit / agent /
 // session token. Kept in sync with internal/mcp/friend_auth.go:ownerTokenID.
@@ -30,12 +102,12 @@ const ownerSlug = "owner"
 func registerMysloodsiewniaStatus(s *sdk.Server, src Source) {
 	s.AddTool(&sdk.Tool{
 		Name:        "mysloodsiewnia_status",
-		Description: "Read-only liveness probe on kapoost's local vault (mysłoodsiewnia). Returns {status: online|degraded|offline, last_seen, commit_sha, personas_updated_at, skills_updated_at}. Offline is a stable state — retry later, don't escalate. Requires Authorization: Bearer <edit token or friend token>.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
+		Description: "Read-only liveness probe on kapoost's local vault (mysłoodsiewnia). Returns {status: online|degraded|offline, last_seen, commit_sha, personas_updated_at, skills_updated_at}. Offline is a stable state — retry later, don't escalate. Requires the owner token, a friend token, or the SESSION_TOKEN from bootstrap_session (Bearer header or session_token argument).",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{` + sessionTokenSchemaProp + `}}`),
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
-		tokenID, _, ok := src.AuthorizeRequestByHeaders(req.Extra.Header)
-		if !ok {
-			return textResult(unauthorizedText), nil
+		tokenID, _, denied := vaultCaller(src, req)
+		if denied == unauthorizedText {
+			return textResult(denied), nil
 		}
 		if resp, allowed := enforceRateLimit(src, tokenID); !allowed {
 			return textResult(resp), nil
@@ -50,17 +122,13 @@ func registerMysloodsiewniaStatus(s *sdk.Server, src Source) {
 func registerMysloodsiewniaSearch(s *sdk.Server, src Source) {
 	s.AddTool(&sdk.Tool{
 		Name:        "mysloodsiewnia_search",
-		Description: "Full-text search (BM25 over SQLite FTS5) on kapoost's local vault corpus. Requires Authorization: Bearer <edit token or friend token>. Friend tokens see only their scoped doc_types; access:private is invisible. Returns {status, results:[{source, type, body, doc_slug, title, page, citation}], summary}. Vault offline ⇒ {status:offline}.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["query"],"properties":{"query":{"type":"string"},"limit":{"type":"integer"},"doc_type":{"type":"string"},"doc_slug":{"type":"string"}}}`),
+		Description: "Full-text search (BM25 over SQLite FTS5) on kapoost's local vault corpus. Only the doc_types kapoost exposes are searchable; the rest of the vault is not reachable through humanMCP. Requires the owner token, a friend token, or the SESSION_TOKEN from bootstrap_session (Bearer header or session_token argument). Returns {status, results:[{source, type, body, doc_slug, title, page, citation}], summary}. Vault offline ⇒ {status:offline}.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["query"],"properties":{"query":{"type":"string"},"limit":{"type":"integer"},"doc_type":{"type":"string"},"doc_slug":{"type":"string"},` + sessionTokenSchemaProp + `}}`),
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
-		tokenID, scopes, ok := src.AuthorizeRequestByHeaders(req.Extra.Header)
-		if !ok {
-			return textResult(unauthorizedText), nil
+		tokenID, scopes, denied := vaultCaller(src, req)
+		if denied != "" {
+			return textResult(denied), nil
 		}
-		// Drop persona:/skill: scopes before they reach the vault or the
-		// out_of_scope echo — those namespaces belong to /krag, and echoing
-		// them here would disclose a friend's bundle. See config.VaultScopes.
-		scopes = config.VaultScopes(scopes)
 		var args struct {
 			Query   string `json:"query"`
 			Limit   int    `json:"limit,omitempty"`
@@ -96,17 +164,13 @@ func registerMysloodsiewniaSearch(s *sdk.Server, src Source) {
 func registerMysloodsiewniaList(s *sdk.Server, src Source) {
 	s.AddTool(&sdk.Tool{
 		Name:        "mysloodsiewnia_list",
-		Description: "Enumerate vault documents without FTS — for browsing by type or paginating. Requires Authorization: Bearer <edit token or friend token>. Friend tokens see only their scoped doc_types; access:private is invisible. Args: {doc_type?: string filter (note/pdf/literatura/calendar_event/...), limit?: int 1-200 default 50, offset?: int default 0}. Returns [{slug, title, doc_type, created_at, chunk_count}]. Vault offline ⇒ {status:offline}.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"doc_type":{"type":"string"},"limit":{"type":"integer"},"offset":{"type":"integer"}}}`),
+		Description: "Enumerate vault documents without FTS — for browsing by type or paginating. Only the doc_types kapoost exposes are searchable; the rest of the vault is not reachable through humanMCP. Requires the owner token, a friend token, or the SESSION_TOKEN from bootstrap_session (Bearer header or session_token argument). Args: {doc_type?: string filter (note/pdf/literatura/calendar_event/...), limit?: int 1-200 default 50, offset?: int default 0}. Returns [{slug, title, doc_type, created_at, chunk_count}]. Vault offline ⇒ {status:offline}.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"doc_type":{"type":"string"},"limit":{"type":"integer"},"offset":{"type":"integer"},` + sessionTokenSchemaProp + `}}`),
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
-		tokenID, scopes, ok := src.AuthorizeRequestByHeaders(req.Extra.Header)
-		if !ok {
-			return textResult(unauthorizedText), nil
+		tokenID, scopes, denied := vaultCaller(src, req)
+		if denied != "" {
+			return textResult(denied), nil
 		}
-		// Drop persona:/skill: scopes before they reach the vault or the
-		// out_of_scope echo — those namespaces belong to /krag, and echoing
-		// them here would disclose a friend's bundle. See config.VaultScopes.
-		scopes = config.VaultScopes(scopes)
 		var args struct {
 			DocType string `json:"doc_type,omitempty"`
 			Limit   int    `json:"limit,omitempty"`
@@ -141,17 +205,13 @@ func registerMysloodsiewniaList(s *sdk.Server, src Source) {
 func registerMysloodsiewniaGet(s *sdk.Server, src Source) {
 	s.AddTool(&sdk.Tool{
 		Name:        "mysloodsiewnia_get",
-		Description: "Fetch one document from kapoost's vault by slug. Requires Authorization: Bearer <edit token or friend token>. Friend tokens: vault-side filter enforces scope + access:private invisibility — an out-of-scope or private slug returns not_found. Vault offline ⇒ {status:offline}.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["doc_slug"],"properties":{"doc_slug":{"type":"string"}}}`),
+		Description: "Fetch one document from kapoost's vault by slug. Only documents of an exposed doc_type are returned; any other slug returns not_found. Requires the owner token, a friend token, or the SESSION_TOKEN from bootstrap_session (Bearer header or session_token argument). Vault offline ⇒ {status:offline}.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["doc_slug"],"properties":{"doc_slug":{"type":"string"},` + sessionTokenSchemaProp + `}}`),
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
-		tokenID, scopes, ok := src.AuthorizeRequestByHeaders(req.Extra.Header)
-		if !ok {
-			return textResult(unauthorizedText), nil
+		tokenID, scopes, denied := vaultCaller(src, req)
+		if denied != "" {
+			return textResult(denied), nil
 		}
-		// Drop persona:/skill: scopes before they reach the vault or the
-		// out_of_scope echo — those namespaces belong to /krag, and echoing
-		// them here would disclose a friend's bundle. See config.VaultScopes.
-		scopes = config.VaultScopes(scopes)
 		var args struct {
 			DocSlug string `json:"doc_slug"`
 		}
@@ -188,7 +248,7 @@ const writeBodyCap = 100 * 1024
 func registerMysloodsiewniaWrite(s *sdk.Server, src Source) {
 	s.AddTool(&sdk.Tool{
 		Name:        "mysloodsiewnia_write",
-		Description: "Ingest a new document into kapoost's vault (wave 2). OWNER-ONLY — friend tokens receive {status:write_denied,reason:owner_only}. Args: {doc_type (required), title (required), body (required, ≤100 KiB), source_path?, meta?}. Requires Authorization: Bearer <owner token>. On Unauthorized: obtain the token by either (a) calling bootstrap_session(code=<owner poet fragment>) and reading SESSION_TOKEN from the response briefing (1h TTL, preferred for agents that already know the code), or (b) if you have shell access on kapoost's Mac, running `security find-generic-password -s humanmcp-edit-token -w` to fetch the persistent EDIT_TOKEN. Server-side vault auto-tags via:humanmcp-bridge; op_id is dedup key (idempotent retries safe). Delete is permanently unavailable. Envelopes: {status:online, op_id, result:{slug, created_at}}, {status:invalid_args}, {status:payload_too_large, limit, got}, {status:offline}, {status:vault_timeout}, {status:vault_error, error}.",
+		Description: "Ingest a new document into kapoost's vault (wave 2). OWNER-ONLY — friend tokens receive {status:write_denied,reason:owner_only}. Args: {doc_type (required), title (required), body (required, ≤100 KiB), source_path?, meta?}. Requires Authorization: Bearer <owner edit token>; a bootstrap_session SESSION_TOKEN is not enough. Server-side vault auto-tags via:humanmcp-bridge; op_id is dedup key (idempotent retries safe). Delete is permanently unavailable. Envelopes: {status:online, op_id, result:{slug, created_at}}, {status:invalid_args}, {status:payload_too_large, limit, got}, {status:offline}, {status:vault_timeout}, {status:vault_error, error}.",
 		InputSchema: json.RawMessage(`{"type":"object","required":["doc_type","title","body"],"properties":{"doc_type":{"type":"string"},"title":{"type":"string"},"body":{"type":"string"},"source_path":{"type":"string"},"meta":{"type":"object"}}}`),
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		tokenID, _, ok := src.AuthorizeRequestByHeaders(req.Extra.Header)
@@ -255,7 +315,9 @@ func enforceRateLimit(src Source, tokenID string) (string, bool) {
 		return "", true
 	}
 	limit := 30 // Z4 fallback
-	if cfg := src.Config(); cfg != nil {
+	if tokenID == sessionTokenID {
+		limit = sessionRateLimitPerHour
+	} else if cfg := src.Config(); cfg != nil {
 		if spec, exists := cfg.FriendTokens[tokenID]; exists && spec != nil && spec.RateLimitPerHour > 0 {
 			limit = spec.RateLimitPerHour
 		}
@@ -267,7 +329,8 @@ func enforceRateLimit(src Source, tokenID string) (string, bool) {
 	return "", true
 }
 
-// enforceScope returns (responseBody, allowed). Owner/nil-scopes bypass. Empty
+// enforceScope returns (responseBody, allowed). It applies to every caller,
+// the owner included: scopes always come from vaultCaller. Empty
 // docType means the caller didn't filter — the vault will apply the scope
 // filter on its side (SELECT ... WHERE doc_type IN (Scopes...)). Only an
 // explicit out-of-scope doc_type argument short-circuits here.
@@ -277,9 +340,6 @@ func enforceRateLimit(src Source, tokenID string) (string, bool) {
 // colon). Deliberately asymmetric with access:private (silent skip on vault
 // side) — see ADR-0001 W3/Z2 pinned invariant. Do NOT unify.
 func enforceScope(tokenID string, scopes []string, docType string) (string, bool) {
-	if tokenID == "" || tokenID == ownerSlug || scopes == nil {
-		return "", true
-	}
 	if docType == "" {
 		return "", true
 	}
@@ -337,8 +397,11 @@ func enqueueAndWait(src Source, kind mysloodsiewnia.OpKind, args any, tokenID st
 	if err != nil {
 		return `{"status":"internal_error","error":"failed to marshal args"}`
 	}
+	// Reads always travel scoped, the owner's too, so the vault applies its
+	// SQL filter and audit row; only the owner's write goes unscoped (the
+	// vault refuses scoped writes).
 	var op *mysloodsiewnia.Op
-	if tokenID == "" || tokenID == ownerSlug {
+	if kind == mysloodsiewnia.OpWrite {
 		op = q.Enqueue(kind, raw)
 	} else {
 		op = q.EnqueueScoped(kind, raw, tokenID, scopes)

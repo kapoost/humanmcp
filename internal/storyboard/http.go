@@ -83,6 +83,7 @@ func runHTTP(t *testing.T, sb Storyboard) {
 		AuthorName:   "Storyboard",
 		EditToken:    testEditToken,
 		FriendTokens: testFriendTokens(),
+		VaultTypes:   []string{"literatura", "note"},
 		// Provide deterministic PoetPool + PoetSecret so PickActivePoem
 		// returns a non-empty session code in tests. Without this, the
 		// owner dashboards skip the "session" section entirely and

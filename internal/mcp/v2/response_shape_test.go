@@ -43,6 +43,7 @@ func TestV2ResponseShapes(t *testing.T) {
 		Domain:     "test.example",
 		ContentDir: dir,
 		EditToken:  "testtoken", // matches the Bearer used in owner-gated cases below
+		VaultTypes: []string{"literatura"},
 	}
 	worker := rituals.New(cfg)
 	backend := mcp.NewBackend(cfg, content.NewStore(dir), auth.New("testtoken"), worker)
@@ -130,7 +131,7 @@ func TestV2ResponseShapes(t *testing.T) {
 			name: "mysloodsiewnia_write_anonymous",
 			tool: "mysloodsiewnia_write",
 			args: map[string]any{"doc_type": "note", "title": "t", "body": "b"},
-			want: "Unauthorized — mysloodsiewnia_* tools require Authorization: Bearer <edit token>.",
+			want: "Unauthorized — mysloodsiewnia_* tools require Authorization: Bearer <edit token>, or a bootstrap_session SESSION_TOKEN (header or session_token argument).",
 		},
 		{
 			name:    "mysloodsiewnia_search_owner_no_query",

@@ -59,7 +59,9 @@ func registerBootstrapSession(s *sdk.Server, src Source) {
 				" If your client cannot set per-call headers (Claude Code cannot), pass the\n" +
 				" same value as the `session_token` ARGUMENT instead — accepted by get_persona,\n" +
 				" get_skill, load_skill_group, prepare_narada, remember, recall,\n" +
-				" list_collection and read_collection_item. Do NOT re-bootstrap to work\n" +
+				" list_collection, read_collection_item, mysloodsiewnia_status,\n" +
+				" mysloodsiewnia_search, mysloodsiewnia_list and mysloodsiewnia_get.\n" +
+				" Do NOT re-bootstrap to work\n" +
 				" around a gate.)\n\n"
 			return textResult(preamble + body), nil
 		}

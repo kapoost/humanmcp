@@ -70,6 +70,13 @@ type Config struct {
 	// FRIEND_TOKENS_JSON env (base64-encoded JSON of the map) — never
 	// from disk, never committed. Empty map ⇒ only EditToken works.
 	FriendTokens map[string]*FriendTokenSpec `json:"-"`
+
+	// VaultTypes is the whole of the mysłoodsiewnia vault that humanMCP may
+	// expose: the doc_types readable through mysloodsiewnia_* tools, for
+	// every caller — owner, bootstrapped session and friend token alike.
+	// Everything else stays local to the vault. Loaded from
+	// MYSLOODSIEWNIA_TYPES (comma list); empty ⇒ nothing is exposed.
+	VaultTypes []string `json:"-"`
 }
 
 // FriendTokenSpec is one named friend-token entry. Wave 3 read-only sharing
@@ -121,6 +128,7 @@ func Load() (*Config, error) {
 	if v := os.Getenv("AGENT_TOKEN"); v != "" {
 		cfg.AgentToken = v
 	}
+	cfg.VaultTypes = ParseVaultTypes(os.Getenv("MYSLOODSIEWNIA_TYPES"))
 	if v := os.Getenv("SESSION_SECRET"); v != "" {
 		cfg.SessionSecret = v
 	}
@@ -276,6 +284,23 @@ func ScopesWithPrefix(scopes []string, prefix string) []string {
 				out = append(out, slug)
 			}
 		}
+	}
+	return out
+}
+
+// ParseVaultTypes reads the MYSLOODSIEWNIA_TYPES list. A wildcard or a
+// namespaced entry (persona:, skill:) is dropped: the list must name doc
+// types one by one, so a new kind of document is never exposed by default.
+func ParseVaultTypes(v string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, t := range strings.Split(v, ",") {
+		t = strings.TrimSpace(t)
+		if t == "" || t == "*" || strings.Contains(t, ":") || seen[t] {
+			continue
+		}
+		seen[t] = true
+		out = append(out, t)
 	}
 	return out
 }

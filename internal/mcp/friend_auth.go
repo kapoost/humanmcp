@@ -1,9 +1,12 @@
 package mcp
 
 import (
+	"crypto/subtle"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/kapoost/humanmcp-go/internal/config"
 )
 
 // ownerTokenID is the reserved slug for any request bearing the edit / agent /
@@ -38,22 +41,29 @@ func (b *Backend) AuthorizeRequestByHeaders(hdr http.Header) (tokenID string, sc
 	if b.cfg == nil || len(b.cfg.FriendTokens) == 0 {
 		return "", nil, false
 	}
+	// Compare against every token in constant time and without an early
+	// return, so response timing reveals neither a token's prefix nor
+	// which entry matched.
 	now := time.Now()
+	var matchSlug string
+	var match *config.FriendTokenSpec
 	for slug, spec := range b.cfg.FriendTokens {
 		if spec == nil || spec.Token == "" {
 			continue
 		}
-		if spec.Token != presented {
-			continue
+		if subtle.ConstantTimeCompare([]byte(spec.Token), []byte(presented)) == 1 {
+			matchSlug, match = slug, spec
 		}
-		if !spec.ExpiresAt.IsZero() && now.After(spec.ExpiresAt) {
-			return "", nil, false
-		}
-		out := make([]string, len(spec.Scopes))
-		copy(out, spec.Scopes)
-		return slug, out, true
 	}
-	return "", nil, false
+	if match == nil {
+		return "", nil, false
+	}
+	if !match.ExpiresAt.IsZero() && now.After(match.ExpiresAt) {
+		return "", nil, false
+	}
+	out := make([]string, len(match.Scopes))
+	copy(out, match.Scopes)
+	return matchSlug, out, true
 }
 
 // CheckFriendTokenRateLimit enforces a per-token sliding 1h window via the

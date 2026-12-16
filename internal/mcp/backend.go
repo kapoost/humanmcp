@@ -5,6 +5,7 @@
 package mcp
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -164,17 +165,11 @@ func (b *Backend) IsOwnerRequestByHeaders(hdr http.Header) bool {
 	if !strings.HasPrefix(authHeader, "Bearer ") {
 		return false
 	}
-	token := strings.TrimPrefix(authHeader, "Bearer ")
-	if b.cfg.EditToken != "" && token == b.cfg.EditToken {
-		return true
+	token := []byte(strings.TrimPrefix(authHeader, "Bearer "))
+	eq := func(secret string) bool {
+		return secret != "" && subtle.ConstantTimeCompare(token, []byte(secret)) == 1
 	}
-	if b.cfg.AgentToken != "" && token == b.cfg.AgentToken {
-		return true
-	}
-	if b.cfg.SessionSecret != "" && token == b.cfg.SessionSecret {
-		return true
-	}
-	return false
+	return eq(b.cfg.EditToken) || eq(b.cfg.AgentToken) || eq(b.cfg.SessionSecret)
 }
 
 // IsSessionActiveByHeaders dual-reads the two active-session channels:
