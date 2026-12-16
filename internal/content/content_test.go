@@ -3,6 +3,7 @@ package content
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -366,4 +367,49 @@ func TestStoreConcurrentReadWrite(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestSaveKeepsPathAndUnknownFrontmatter(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "poems")
+	if err := os.MkdirAll(sub, 0755); err != nil {
+		t.Fatal(err)
+	}
+	orig := "---\nslug: deep\ntitle: Deep\ntype: poem\nmood: calm\nseries:\n  - sea\n  - wind\naccess: public\n---\n\nbody\n"
+	path := filepath.Join(sub, "deep.md")
+	if err := os.WriteFile(path, []byte(orig), 0644); err != nil {
+		t.Fatal(err)
+	}
+	s := NewStore(dir)
+	if err := s.Load(); err != nil {
+		t.Fatal(err)
+	}
+	// Mimic an edit handler: a fresh Piece built from form fields.
+	if err := s.Save(&Piece{Slug: "deep", Title: "Deeper", Type: "poem", Access: AccessPublic, Body: "new body"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "deep.md")); !os.IsNotExist(err) {
+		t.Fatalf("save created a top-level duplicate (err=%v)", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"title: Deeper", "mood: calm", "series:\n  - sea\n  - wind\n", "new body"} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("saved file lacks %q:\n%s", want, got)
+		}
+	}
+	// And it must survive a reload + second save unchanged.
+	if err := s.Load(); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := s.GetForEdit("deep")
+	if err := s.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	again, _ := os.ReadFile(path)
+	if string(again) != string(got) {
+		t.Errorf("second save changed the file:\n%s\n---\n%s", got, again)
+	}
 }

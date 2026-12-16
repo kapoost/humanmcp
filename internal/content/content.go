@@ -47,6 +47,10 @@ type Piece struct {
 	Body        string      `json:"Body"`
 	Signature   string      `json:"Signature"` // Ed25519 signature (base64)
 	FilePath    string      `json:"-"`
+	// ExtraFrontmatter keeps frontmatter lines this package does not
+	// understand (with any indented continuation lines), so a Save writes
+	// them back instead of silently dropping them.
+	ExtraFrontmatter []string `json:"-"`
 
 	// v273 fields used by templates (best-effort: empty by default)
 	FileRef      string            `json:"FileRef,omitempty"`
@@ -203,7 +207,21 @@ func (s *Store) Save(p *Piece) error {
 	if p.Published.IsZero() {
 		p.Published = time.Now()
 	}
+	// An existing piece is rewritten where it lives (it may sit in a
+	// subdirectory); only a new one goes to the top of the content dir.
 	path := filepath.Join(s.dir, p.Slug+".md")
+	s.mu.RLock()
+	if cur, ok := s.pieces[p.Slug]; ok {
+		if cur.FilePath != "" {
+			path = cur.FilePath
+		}
+		// Edit handlers build the piece afresh from a form or JSON, which
+		// cannot carry these lines; inherit them rather than drop them.
+		if p.ExtraFrontmatter == nil {
+			p.ExtraFrontmatter = cur.ExtraFrontmatter
+		}
+	}
+	s.mu.RUnlock()
 	p.FilePath = path
 
 	var buf bytes.Buffer

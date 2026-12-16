@@ -8,9 +8,22 @@ import (
 )
 
 func parseFrontmatter(lines []string, p *Piece) {
+	inExtra := false
 	for _, line := range lines {
+		// Indented or list lines continue the key above them; keep them
+		// with it when that key is one we pass through untouched.
+		if inExtra && line != "" && (line[0] == ' ' || line[0] == '\t' || strings.HasPrefix(line, "- ")) {
+			p.ExtraFrontmatter = append(p.ExtraFrontmatter, line)
+			continue
+		}
+		inExtra = false
 		k, v, ok := splitKV(line)
 		if !ok {
+			continue
+		}
+		if !knownFrontmatterKeys[k] {
+			p.ExtraFrontmatter = append(p.ExtraFrontmatter, line)
+			inExtra = true
 			continue
 		}
 		switch k {
@@ -58,6 +71,13 @@ func parseFrontmatter(lines []string, p *Piece) {
 			}
 		}
 	}
+}
+
+var knownFrontmatterKeys = map[string]bool{
+	"slug": true, "title": true, "type": true, "access": true, "gate": true,
+	"challenge": true, "answer": true, "description": true, "price_sats": true,
+	"tags": true, "unlock_after": true, "signature": true, "ots_proof": true,
+	"license": true, "published": true,
 }
 
 func splitKV(line string) (string, string, bool) {
@@ -141,6 +161,9 @@ func marshalFrontmatter(p *Piece) string {
 	}
 	if !p.Published.IsZero() {
 		sb.WriteString("published: " + p.Published.Format("2006-01-02") + "\n")
+	}
+	for _, line := range p.ExtraFrontmatter {
+		sb.WriteString(line + "\n")
 	}
 	return sb.String()
 }
