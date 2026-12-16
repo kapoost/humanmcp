@@ -122,7 +122,7 @@ func registerMysloodsiewniaStatus(s *sdk.Server, src Source) {
 func registerMysloodsiewniaSearch(s *sdk.Server, src Source) {
 	s.AddTool(&sdk.Tool{
 		Name:        "mysloodsiewnia_search",
-		Description: "Full-text search (BM25 over SQLite FTS5) on kapoost's local vault corpus. Only the doc_types kapoost exposes are searchable; the rest of the vault is not reachable through humanMCP. Requires the owner token, a friend token, or the SESSION_TOKEN from bootstrap_session (Bearer header or session_token argument). Returns {status, results:[{source, type, body, doc_slug, title, page, citation}], summary}. Vault offline ⇒ {status:offline}.",
+		Description: "Full-text search (BM25 over SQLite FTS5) on kapoost's local vault corpus. Results are short fragments; open a whole document with mysloodsiewnia_get(doc_slug). Only the doc_types kapoost exposes are searchable; the rest of the vault is not reachable through humanMCP. Requires the owner token, a friend token, or the SESSION_TOKEN from bootstrap_session (Bearer header or session_token argument). Returns {status, results:[{source, type, body, doc_slug, title, page, citation}], summary}. Vault offline ⇒ {status:offline}.",
 		InputSchema: json.RawMessage(`{"type":"object","required":["query"],"properties":{"query":{"type":"string"},"limit":{"type":"integer"},"doc_type":{"type":"string"},"doc_slug":{"type":"string"},` + sessionTokenSchemaProp + `}}`),
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		tokenID, scopes, denied := vaultCaller(src, req)
@@ -205,15 +205,17 @@ func registerMysloodsiewniaList(s *sdk.Server, src Source) {
 func registerMysloodsiewniaGet(s *sdk.Server, src Source) {
 	s.AddTool(&sdk.Tool{
 		Name:        "mysloodsiewnia_get",
-		Description: "Fetch one document from kapoost's vault by slug. Only documents of an exposed doc_type are returned; any other slug returns not_found. Requires the owner token, a friend token, or the SESSION_TOKEN from bootstrap_session (Bearer header or session_token argument). Vault offline ⇒ {status:offline}.",
-		InputSchema: json.RawMessage(`{"type":"object","required":["doc_slug"],"properties":{"doc_slug":{"type":"string"},` + sessionTokenSchemaProp + `}}`),
+		Description: "Read one document from kapoost's vault in full, by slug (from mysloodsiewnia_search or _list). Returns {found, doc:{slug, title, doc_type, created_at, meta, text, offset, total_chars, next_offset, text_source, pages, has_file}}. Text comes in pages of max_chars (default 20000, max 200000); while next_offset is not null, call again with offset=next_offset to read on. text_source 'file' is the original; 'index' is rebuilt from indexed fragments and may repeat seams or carry OCR noise, with '— str. N —' page markers. Only exposed doc_types are readable; any other slug returns found:false. Requires the owner token, a friend token, or the SESSION_TOKEN from bootstrap_session (Bearer header or session_token argument). Vault offline ⇒ {status:offline}.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["doc_slug"],"properties":{"doc_slug":{"type":"string"},"offset":{"type":"integer","description":"Character offset to start from; use next_offset from the previous call."},"max_chars":{"type":"integer","description":"Characters to return, 1-200000; default 20000."},` + sessionTokenSchemaProp + `}}`),
 	}, func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		tokenID, scopes, denied := vaultCaller(src, req)
 		if denied != "" {
 			return textResult(denied), nil
 		}
 		var args struct {
-			DocSlug string `json:"doc_slug"`
+			DocSlug  string `json:"doc_slug"`
+			Offset   int    `json:"offset,omitempty"`
+			MaxChars int    `json:"max_chars,omitempty"`
 		}
 		if len(req.Params.Arguments) > 0 {
 			if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
@@ -222,6 +224,12 @@ func registerMysloodsiewniaGet(s *sdk.Server, src Source) {
 		}
 		if args.DocSlug == "" {
 			return textResult(`{"status":"invalid_args","error":"doc_slug is required"}`), nil
+		}
+		if args.Offset < 0 {
+			args.Offset = 0
+		}
+		if args.MaxChars < 0 || args.MaxChars > 200000 {
+			args.MaxChars = 0 // vault default
 		}
 		if resp, allowed := enforceRateLimit(src, tokenID); !allowed {
 			return textResult(resp), nil
