@@ -89,6 +89,22 @@ func (b *Bucket) allow(key string, limit int) (bool, int) {
 // touched recently. Called by the parent handler's cleanup loop to bound
 // memory when a bucket has seen many one-shot keys (e.g. IPs). Optional —
 // buckets that see the same keys repeatedly self-prune via Allow.
+// Full reports whether key has used its whole budget in the current window,
+// without recording a hit. Lets a caller block on past failures while only
+// failures are counted.
+func (b *Bucket) Full(key string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	cutoff := b.now().Add(-b.window)
+	n := 0
+	for _, t := range b.log[key] {
+		if t.After(cutoff) {
+			n++
+		}
+	}
+	return n >= b.limit
+}
+
 func (b *Bucket) Prune() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()

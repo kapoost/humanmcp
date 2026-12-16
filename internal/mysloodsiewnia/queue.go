@@ -18,6 +18,9 @@ const (
 	OpSearch OpKind = "search"
 	OpGet    OpKind = "get"
 	OpList   OpKind = "list"
+	// OpKragGet reads one document named by a krąg's doc: scopes. Only the
+	// krąg service enqueues it; the vault checks the slug against the scopes.
+	OpKragGet OpKind = "krag_get"
 	// OpWrite (wave 2) — vault ingests a new document. Args:
 	//   {doc_type, title, body, source_path?, meta?}
 	// Vault side MUST: (a) enforce 100KB body cap before insert (Fly caps

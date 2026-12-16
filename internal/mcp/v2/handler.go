@@ -160,6 +160,9 @@ func New(cfg *config.Config, src Source) http.Handler {
 	registerMysloodsiewniaList(server, src)
 	registerMysloodsiewniaWrite(server, src)
 
+	// kręgi — password-only bundles for friends
+	registerOpenKrag(server, src)
+
 	return sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server {
 		return server
 	}, &sdk.StreamableHTTPOptions{Stateless: true})

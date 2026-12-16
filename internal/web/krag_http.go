@@ -3,6 +3,8 @@ package web
 import (
 	"fmt"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/kapoost/humanmcp-go/internal/krag"
@@ -29,26 +31,35 @@ func (h *Handler) handleKrag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Rate limit before resolving, so a guesser spends their budget without
-	// ever reaching the token comparison.
-	if allowed, _ := h.kragBucket.Allow(h.contactClientIP(r)); !allowed {
-		writeKragMiss(w)
-		return
-	}
-
 	phrase := strings.TrimPrefix(r.URL.Path, "/krag/")
 	if phrase == "" || strings.Contains(phrase, "/") {
 		writeKragMiss(w)
 		return
 	}
 
-	bundle, ok := krag.Resolve(h.cfg, phrase)
+	// The service rate-limits per IP before resolving, counting misses.
+	bundle, ok := h.krag.Open(phrase, h.contactClientIP(r))
 	if !ok {
 		writeKragMiss(w)
 		return
 	}
 
-	body := krag.Render(bundle, h.cfg.AuthorName, h.cfg.Domain)
+	// Read on: /krag/<fraza>?doc=<slug>&offset=<n> returns one page.
+	more := func(slug string, next int) string {
+		return fmt.Sprintf("https://%s/krag/%s?doc=%s&offset=%d",
+			r.Host, url.PathEscape(phrase), url.QueryEscape(slug), next)
+	}
+	var body string
+	if slug := r.URL.Query().Get("doc"); slug != "" {
+		if !bundle.Has(slug) {
+			writeKragMiss(w)
+			return
+		}
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		body = krag.RenderDoc(h.krag.Doc(bundle, slug, offset), more)
+	} else {
+		body = krag.RenderWith(bundle, h.cfg.AuthorName, h.cfg.Domain, h.krag.Docs(bundle), more)
+	}
 
 	// text/plain, not text/markdown: the friend is expected to curl this and
 	// copy it, and every terminal and browser renders plain text predictably.

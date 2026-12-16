@@ -16,19 +16,19 @@ import (
 
 type Config struct {
 	// Server
-	Host   string `json:"host"`
-	Port   string `json:"port"`
+	Host       string `json:"host"`
+	Port       string `json:"port"`
 	Domain     string `json:"domain"`
 	AIMetadata bool   `json:"ai_metadata"`
 
 	// Author
-	AuthorName    string `json:"author_name"`
-	AuthorBio     string `json:"author_bio"`
+	AuthorName string `json:"author_name"`
+	AuthorBio  string `json:"author_bio"`
 	// ContactEmail, gdy ustawiony, jest pokazywany agentom w odpowiedzi
 	// ask_human jako droga dla ICH CZŁOWIEKA, kiedy agent wie, że nie doczeka
 	// odpowiedzi. Pusty = opcja się nie pojawia i adres nigdzie nie wycieka.
 	ContactEmail string
-	AuthorAvatar  string `json:"author_avatar"`
+	AuthorAvatar string `json:"author_avatar"`
 
 	// Content
 	ContentDir string `json:"content_dir"`
@@ -253,6 +253,9 @@ func poemForHour(pool []string, secret string, hourKey int64) string {
 const (
 	ScopePrefixPersona = "persona:"
 	ScopePrefixSkill   = "skill:"
+	// ScopePrefixDoc names one vault document by slug, shared through a
+	// krąg regardless of MYSLOODSIEWNIA_TYPES: the owner picked it by hand.
+	ScopePrefixDoc = "doc:"
 )
 
 // VaultScopes returns only the bare doc_type scopes — every entry carrying a

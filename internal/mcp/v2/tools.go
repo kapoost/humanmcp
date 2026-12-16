@@ -70,5 +70,7 @@ func ToolNames() []string {
 		"mysloodsiewnia_get",
 		"mysloodsiewnia_list",
 		"mysloodsiewnia_write",
+		// kręgi
+		"open_krag",
 	}
 }

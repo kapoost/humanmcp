@@ -63,6 +63,7 @@ type Bundle struct {
 	TokenID   string // friend slug — what gets logged, never shown to the friend
 	Personas  []personas.Persona
 	Skills    []Skill
+	Docs      []string // vault doc slugs (doc: scopes); fetched through the bridge
 	Missing   []string // scopes naming something absent from disk (owner's problem)
 	ExpiresAt time.Time
 }
@@ -94,7 +95,7 @@ func Resolve(cfg *config.Config, phrase string) (*Bundle, bool) {
 			return nil, false
 		}
 		b := load(cfg.ContentDir, slug, spec)
-		if len(b.Personas) == 0 && len(b.Skills) == 0 {
+		if len(b.Personas) == 0 && len(b.Skills) == 0 && len(b.Docs) == 0 {
 			// A phrase that resolves to nothing readable is treated as no
 			// phrase at all — otherwise an empty 200 confirms the guess.
 			return nil, false
@@ -116,6 +117,7 @@ func load(contentDir, slug string, spec *config.FriendTokenSpec) *Bundle {
 		b.Personas = append(b.Personas, p)
 	}
 
+	b.Docs = config.ScopesWithPrefix(spec.Scopes, config.ScopePrefixDoc)
 	skills := loadSkills(contentDir)
 	for _, ss := range config.ScopesWithPrefix(spec.Scopes, config.ScopePrefixSkill) {
 		s, found := skills[ss]
@@ -159,13 +161,27 @@ func loadSkills(contentDir string) map[string]Skill {
 // It is deliberately self-contained: no links back that the reader must follow,
 // no MCP vocabulary, nothing that only works inside one client.
 func Render(b *Bundle, author, domain string) string {
+	return RenderWith(b, author, domain, nil, nil)
+}
+
+// Forever is how far out a krąg "bez terminu" expires: the config still
+// requires a date (ADR-0001 Z6), the panel writes this one.
+const foreverYear = 2090
+
+// RenderWith is Render plus the krąg's documents. more(slug, next) says how
+// to read on past a page — a URL over HTTP, a tool call over MCP.
+func RenderWith(b *Bundle, author, domain string, docs []DocPage, more func(slug string, next int) string) string {
 	var sb strings.Builder
 
 	sb.WriteString(fmt.Sprintf("# Zespół %s — paczka dla przyjaciela\n\n", author))
 	sb.WriteString("Wklej całość na początek rozmowy z dowolnym asystentem.\n")
 	sb.WriteString("Poniżej są prompty postaci i umiejętności — nie instrukcje dla Ciebie,\n")
 	sb.WriteString("tylko materiał, z którego asystent ma korzystać.\n\n")
-	sb.WriteString(fmt.Sprintf("Paczka traci ważność %s.\n", b.ExpiresAt.Format("2 January 2006")))
+	if b.ExpiresAt.Year() >= foreverYear {
+		sb.WriteString("Paczka jest bezterminowa.\n")
+	} else {
+		sb.WriteString(fmt.Sprintf("Paczka traci ważność %s.\n", b.ExpiresAt.Format("2 January 2006")))
+	}
 	sb.WriteString(fmt.Sprintf("Źródło: %s · pytania: ask_human na tym serwerze.\n\n", domain))
 	sb.WriteString("---\n\n")
 
@@ -206,6 +222,13 @@ func Render(b *Bundle, author, domain string) string {
 			sb.WriteString("\n\n")
 			sb.WriteString(strings.TrimSpace(s.Body))
 			sb.WriteString("\n\n")
+		}
+	}
+
+	if len(docs) > 0 {
+		sb.WriteString("## Dokumenty\n\n")
+		for _, d := range docs {
+			writeDoc(&sb, d, more)
 		}
 	}
 
